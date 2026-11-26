@@ -23,7 +23,7 @@ const reference=d=>d.reference??'';
 const esc=s=>String(s).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 let editRevision=0,projectSaving=false;
 function persist(){if(defaultOpen)return;editRevision++;store.cache(data).then(()=>$('#save').textContent='이 기기에 임시 저장됨',()=>$('#save').textContent='저장 불가 · 백업으로 보관하세요')}
-function toast(t,action=null){const el=$('#toast');el.textContent=t;if(action){const b=document.createElement('button');b.type='button';b.className='toast-action';b.textContent=action.label;b.onclick=()=>{el.style.display='none';action.run()};el.append(b)}el.style.display='block';clearTimeout(window.toastTimer);window.toastTimer=setTimeout(()=>el.style.display='none',action?3000:3500)}
+function toast(t,action=null){const el=$('#toast');el.textContent=t;if(action){const b=document.createElement('button');b.type='button';b.className='toast-action';b.textContent=action.label;b.onclick=()=>{el.style.display='none';action.run()};el.append(b)}el.style.display=action?'flex':'block';clearTimeout(window.toastTimer);window.toastTimer=setTimeout(()=>el.style.display='none',action?3000:3500)}
 let voice=null;
 let microphoneMeter=null;
 function stop(){clearPracticeInteraction();microphoneMeter?.stop();clearInterval(timer);timer=null;if('speechSynthesis'in window)speechSynthesis.cancel();if(voice){voice.active=false;try{voice.rec.abort()}catch{}voice=null}document.body.classList.remove('voice-focus')}
