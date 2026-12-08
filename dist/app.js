@@ -755,3 +755,6 @@ async function startApp(){
  }catch(error){if(cloud)cloud.showLoadError(error);else {$('#content').innerHTML='<div class="empty"><h2>앱을 시작하지 못했어요</h2><p>서버 연결을 확인하고 새로고침해 주세요.</p></div>';}}
 }
 startApp();
+
+// iOS Safari는 user-scalable=no를 무시하므로 두 손가락 확대·축소를 직접 막는다 (2026-12-08)
+document.addEventListener('gesturestart',e=>e.preventDefault(),{passive:false});

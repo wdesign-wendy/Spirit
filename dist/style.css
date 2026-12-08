@@ -1222,3 +1222,10 @@ body.voice-focus #paragraph-bar{display:none}
 .edit-pnav .pnav-list:hover{background:var(--gold-soft)}
 .edit-pnav .pnav-list:focus-within{outline:2px solid var(--gold);outline-offset:0}
 .edit-pnav .pnav-list select{position:absolute;inset:0;width:100%;height:100%;min-height:0;margin:0;padding:0;border:0;opacity:0;cursor:pointer;font-size:16px}
+
+/* 모바일 가로 넘침·확대 막기 (2026-12-08): 띄어쓰기 없는 긴 글(파트 제목·리허설 줄 등)이 화면보다 넓어져 iOS가 축소하던 문제 */
+html{overflow-x:hidden;touch-action:manipulation;-webkit-text-size-adjust:100%}
+@supports(overflow:clip){html,body{overflow-x:clip}}
+body{overflow-wrap:break-word}
+#toast:has(.toast-action){white-space:normal}
+@media(max-width:700px){textarea,select,input:not([type=checkbox]):not([type=radio]):not([type=range]){font-size:16px!important}}
