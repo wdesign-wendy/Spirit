@@ -1190,3 +1190,22 @@ body.voice-focus #paragraph-bar{display:none}
 .outline-card .sentence-tools button:focus-visible,.outline-row.is-selected :is(.sentence-toolbar button,.sentence-toolbar a,.sentence-original>summary):focus-visible{outline:2px solid var(--gold);outline-offset:1px}
 .outline-row.is-selected:has(>.star-toggle) .outline-edit>:is(.sentence-tools,.sentence-toolbar){margin-right:-44px}.outline-row.is-selected:has(>.star-toggle) .outline-edit>.sentence-tools{flex-basis:calc(100% + 44px)}
 @media(max-width:700px){.outline-card.is-editing .outline-row{margin:0 -14px;padding:14px}.outline-card .sentence-tools{gap:2px}.outline-card .sentence-tools button{min-height:40px;padding:0 8px}.outline-row.is-selected :is(.sentence-toolbar button,.sentence-toolbar a,.sentence-toolbar .sentence-main-action,.sentence-original>summary){min-height:40px}}
+/* 기본 대본 접는 목록 (2026-12-08) */
+.default-list{margin-top:18px;background:var(--manuscript);border:1px solid var(--line);border-radius:16px;overflow:hidden}
+.default-list>summary{display:flex;align-items:center;justify-content:space-between;gap:12px;min-height:52px;padding:0 18px;font-size:14px;font-weight:600;color:var(--ink);cursor:pointer;list-style:none;border-radius:16px}
+.default-list>summary::-webkit-details-marker{display:none}
+.default-list>summary:hover{background:var(--selected)}
+.default-list>summary:focus-visible,.default-row:focus-visible{outline:2px solid #B7893F;outline-offset:-2px}
+.default-list-arrow{color:var(--muted);font-size:18px;line-height:1;transition:transform .2s}
+.default-list[open]>summary{border-radius:16px 16px 0 0}
+.default-list[open] .default-list-arrow{transform:rotate(90deg)}
+.default-list ol{list-style:none;margin:0;padding:0}
+.default-list li{border-top:1px solid var(--line)}
+.default-row{display:flex;align-items:center;gap:14px;width:100%;min-height:52px;padding:0 18px;background:transparent;border:0;border-radius:0;color:var(--ink);font:inherit;font-size:15px;font-weight:500;text-align:left;cursor:pointer}
+.default-row:not(:disabled):hover,.default-row:not(:disabled):active{background:var(--selected)}
+.default-row-number{flex:none;min-width:20px;font-size:12px;font-weight:600;color:#7A5A22;font-variant-numeric:tabular-nums}
+.default-row-name{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.default-row-pending{flex:none;font-size:12px;color:var(--muted)}
+.default-row-arrow{flex:none;color:#6B5F55;font-size:18px;line-height:1}
+@media(prefers-reduced-motion:reduce){.default-list-arrow{transition:none}}
+@media(max-width:700px){.default-list>summary,.default-row{padding:0 14px}.default-row{gap:12px}}
