@@ -1229,3 +1229,24 @@ html{overflow-x:hidden;touch-action:manipulation;-webkit-text-size-adjust:100%}
 body{overflow-wrap:break-word}
 #toast:has(.toast-action){white-space:normal}
 @media(max-width:700px){textarea,select,input:not([type=checkbox]):not([type=radio]):not([type=range]){font-size:16px!important}}
+
+/* 문단 편집 메뉴·하단 문단 이동 (2026-12-09) */
+.draft-heading:has(.draft-heading-tools){display:flex;justify-content:space-between;align-items:center;flex-wrap:nowrap;gap:8px}
+.draft-heading-tools{display:flex;align-items:center;gap:6px;min-width:0}
+.pedit-menu>summary{height:32px;min-height:32px;padding:0 14px;border-radius:999px;background:var(--selected);color:var(--ink);font-size:13px;font-weight:600;box-sizing:border-box}
+.pedit-menu>summary:hover,.pedit-menu[open]>summary{background:var(--gold-soft);color:var(--ink)}
+.pedit-menu>summary:focus-visible{outline:2px solid var(--gold);outline-offset:0}
+.pedit-menu .sentence-menu-panel{width:220px}
+.pedit-menu .sentence-menu-panel button{align-items:center;font-size:13px;color:var(--ink)}
+.pedit-menu .sentence-menu-panel button:disabled{opacity:.4;cursor:default;background:transparent}
+.pedit-menu .sentence-menu-panel .danger-action{color:#b25757;margin-top:0}
+.pedit-menu .sentence-menu-panel button:focus-visible{outline:2px solid var(--gold);outline-offset:-2px}
+.edit-pnav-bottom{justify-content:center;margin:24px 0 0}
+.edit-pnav-bottom+.editor-bottom-bar{margin-top:8px}
+@media(max-width:700px){
+ .draft-heading-tools{gap:2px}
+ .draft-heading-tools .edit-pnav>button{flex-basis:36px;width:36px}
+ .draft-heading-tools .pnav-pos{min-width:40px}
+ .draft-heading-tools .pnav-list,.pedit-menu>summary{padding:0 12px}
+ .pedit-menu>summary{min-height:32px}
+}
