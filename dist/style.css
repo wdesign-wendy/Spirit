@@ -982,10 +982,6 @@ body:is([data-view="practice"],[data-view="rehearse"]) .chapterbar>#back-list{ba
 .outline-card.is-editing .outline-edit textarea,.outline-edit textarea{box-sizing:border-box;width:100%;min-height:56px;padding:14px 16px;resize:none;field-sizing:content;border:1px solid transparent;border-radius:14px;background:var(--selected);color:var(--ink);font:inherit;font-size:15px;line-height:1.6}
 .outline-edit textarea:focus{background:var(--manuscript);border-color:var(--gold)}
 .outline-edit textarea::placeholder{color:#a8968a}
-/* 문장 작업: 글자 없는 36px 원형 ··· 버튼 (Claude·ChatGPT 방식, 2026-11-10) */
-.outline-edit-head .sentence-action-menu>summary{width:auto;height:32px;min-height:32px;padding:0 14px;gap:0;justify-content:center;border:0;border-radius:999px;background:var(--selected);color:var(--ink);font-size:13px;font-weight:600;line-height:1}
-.outline-edit-head .sentence-action-menu>summary:hover,.outline-edit-head .sentence-action-menu[open]>summary{background:#ebe5dc}
-.outline-edit-head .sentence-action-menu>summary .ui-icon{width:20px;height:20px}
 
 /* 장 합치기 (2026-11-10): 모바일에서 왼쪽에 놓인 관리 메뉴가 화면 왼쪽 밖으로 열리지 않게 왼쪽 기준으로 연다 */
 @media(max-width:700px){.manage-menu .sentence-menu-panel{left:0;right:auto;max-width:calc(100vw - 32px)}}
@@ -1167,3 +1163,30 @@ body.voice-focus #paragraph-bar{display:none}
  .toc-sheet{padding:8px 16px calc(20px + env(safe-area-inset-bottom))}
  .toc-handle{display:block;width:40px;height:4px;margin:0 auto 12px;border-radius:2px;background:rgba(0,0,0,.15)}
 }
+
+/* 문장 선택 도구줄 (2026-12-08): 편집 메뉴 대신 선택한 문장 아래 한 줄 도구. 모든 행에 같은 안쪽 여백, 선택 행만 배경 */
+.outline-card.is-editing .outline-list{gap:4px}
+.outline-card.is-editing .outline-row{margin:0 -16px;padding:16px;border-radius:12px;background:transparent;box-shadow:none}
+.outline-card.is-editing .outline-row.is-difficult{background:var(--gold-soft)}
+.outline-card.is-editing .outline-row.is-selected,.outline-card.is-editing .outline-row.is-selected:focus-within{background:var(--selected)}
+.outline-card.is-editing .outline-row:not(.is-selected):focus-within{background:transparent}
+.outline-card.is-editing .outline-row.is-difficult:not(.is-selected):focus-within{background:var(--gold-soft)}
+.outline-row:not(.is-selected) :is(.sentence-tools,.sentence-toolbar,.sentence-original){display:none}
+.outline-row.is-selected .outline-edit:not([hidden]){display:flex;flex-wrap:wrap;align-items:center;column-gap:4px}
+.outline-row.is-selected .outline-edit>:is(.outline-edit-head,textarea,.sentence-tools,.pair-feedback,.sentence-original[open]){flex:0 0 100%;min-width:0}
+.outline-card .sentence-tools{display:flex;flex-wrap:wrap;gap:4px;margin:10px 0 2px}
+.outline-card .sentence-tools button{display:inline-flex;align-items:center;gap:6px;min-height:36px;padding:0 12px;border:0;border-radius:999px;background:transparent;color:var(--ink);font-size:13px;font-weight:600;line-height:1;white-space:nowrap}
+.outline-card .sentence-tools button:hover:not(:disabled){background:#ebe5dc}
+.outline-card .sentence-tools button:active:not(:disabled){background:#e3dcd2}
+.outline-card .sentence-tools button:disabled{opacity:.4}
+.outline-card .sentence-tools .ui-icon{width:16px;height:16px;flex:0 0 16px}
+.outline-card .sentence-tools .danger-action{color:#b25757}
+.outline-card .sentence-tools .danger-action:hover:not(:disabled){background:#f6e9e6}
+.outline-row.is-selected .sentence-toolbar{display:flex;flex-wrap:wrap;gap:4px;margin:0;padding:0}
+.outline-row.is-selected :is(.sentence-toolbar button,.sentence-toolbar a,.sentence-toolbar .sentence-main-action,.sentence-original>summary){display:inline-flex;align-items:center;gap:5px;min-height:32px;padding:0 8px;border:0;border-radius:999px;background:transparent;color:var(--muted);font-size:12px;font-weight:500;text-decoration:none;box-shadow:none}
+.outline-row.is-selected :is(.sentence-toolbar button,.sentence-toolbar a,.sentence-original>summary):hover{background:transparent;color:var(--ink);text-decoration:underline;text-underline-offset:3px}
+.outline-row.is-selected :is(.sentence-toolbar,.sentence-original) .ui-icon{width:14px;height:14px;flex:0 0 14px}
+.outline-row.is-selected .sentence-original{margin:0}
+.outline-card .sentence-tools button:focus-visible,.outline-row.is-selected :is(.sentence-toolbar button,.sentence-toolbar a,.sentence-original>summary):focus-visible{outline:2px solid var(--gold);outline-offset:1px}
+.outline-row.is-selected:has(>.star-toggle) .outline-edit>:is(.sentence-tools,.sentence-toolbar){margin-right:-44px}.outline-row.is-selected:has(>.star-toggle) .outline-edit>.sentence-tools{flex-basis:calc(100% + 44px)}
+@media(max-width:700px){.outline-card.is-editing .outline-row{margin:0 -14px;padding:14px}.outline-card .sentence-tools{gap:2px}.outline-card .sentence-tools button{min-height:40px;padding:0 8px}.outline-row.is-selected :is(.sentence-toolbar button,.sentence-toolbar a,.sentence-toolbar .sentence-main-action,.sentence-original>summary){min-height:40px}}
