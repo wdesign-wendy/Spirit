@@ -1209,3 +1209,16 @@ body.voice-focus #paragraph-bar{display:none}
 .default-row-arrow{flex:none;color:#6B5F55;font-size:18px;line-height:1}
 @media(prefers-reduced-motion:reduce){.default-list-arrow{transition:none}}
 @media(max-width:700px){.default-list>summary,.default-row{padding:0 14px}.default-row{gap:12px}}
+
+/* 대본 화면 문단 이동: 내 대본 머리줄 오른쪽 (2026-12-08) */
+.draft-heading:has(.edit-pnav){justify-content:space-between;align-items:center;flex-wrap:nowrap}
+.edit-pnav{display:flex;align-items:center;gap:2px;min-width:0;color:var(--muted)}
+.edit-pnav>button{display:inline-flex;align-items:center;justify-content:center;flex:0 0 40px;width:40px;height:40px;min-height:40px;padding:0;border:0;border-radius:999px;background:transparent;color:var(--ink);transform:none}
+.edit-pnav>button:not(:disabled):hover{background:var(--selected)}
+.edit-pnav>button:disabled{opacity:.4}
+.edit-pnav>button:focus-visible{outline:2px solid var(--gold);outline-offset:0}
+.edit-pnav .pnav-pos{min-width:48px;text-align:center;font-size:13px;font-weight:600;font-variant-numeric:tabular-nums;color:var(--ink)}
+.edit-pnav .pnav-list{position:relative;display:inline-flex;align-items:center;justify-content:center;height:32px;margin-left:6px;padding:0 14px;border-radius:999px;background:var(--selected);color:var(--ink);font-size:13px;font-weight:600;cursor:pointer}
+.edit-pnav .pnav-list:hover{background:var(--gold-soft)}
+.edit-pnav .pnav-list:focus-within{outline:2px solid var(--gold);outline-offset:0}
+.edit-pnav .pnav-list select{position:absolute;inset:0;width:100%;height:100%;min-height:0;margin:0;padding:0;border:0;opacity:0;cursor:pointer;font-size:16px}
