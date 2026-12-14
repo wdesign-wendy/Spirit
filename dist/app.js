@@ -207,11 +207,15 @@ function deleteChapterDialog(){const ch=chap();storageDialog(`'${chapterHeading(
 let selectedBlock=1,selectedSection=1,practiceScope=null;
 let outlineEditState={context:'',ko:false,en:false};
 function seedParagraphs(d){
- if(d.paragraphDrafts)return;
+ if(d.paragraphDrafts){alignSourceBlocks(d);return}
  const ks=d.ko.split(/\n\s*\n/),es=d.en.split(/\n\s*\n/);
  const blocks=d.source.blocks;d.paragraphDrafts=blocks.map((b,i)=>({ko:ks.length===blocks.length?ks[i]:((b.koRef?b.koRef+'\n':'')+b.ko),en:es.length===blocks.length?es[i]:((b.enRef?b.enRef+'\n':'')+b.en),stale:false}));
  if(ks.length!==blocks.length||es.length!==blocks.length){d.history=d.history||[];d.history.push({ko:d.ko,en:d.en,savedAt:new Date().toISOString(),reason:'문단 편집 이전 원고'});}
 }
+// Copied default chapters keep paragraphDrafts index-aligned with source.blocks. Paragraphs added past the source (한영 붙여넣기, or docs stored misaligned
+// by older code) get an empty per-document placeholder block in the last section, so merge/move/delete/language save keep every paragraph.
+// Copy-on-write: d.source is replaced, never pushed into, so a shared source object is not changed.
+function alignSourceBlocks(d){const s=d?.source?.blocks,n=d?.paragraphDrafts?.length||0;if(Array.isArray(s)&&s.length<n){const section=s.at(-1)?.section||1;d.source={...d.source,blocks:[...s,...Array.from({length:n-s.length},()=>({type:'paragraph',section,ko:'',en:'',pairs:[]}))]}}return d}
 function syncParagraphs(d){d.ko=d.paragraphDrafts.map(b=>b.ko).join('\n\n');d.en=d.paragraphDrafts.map(b=>b.en).join('\n\n');d.confirmed=false;d.ratings={};persist();}
 function translationRequest(originalKo,originalEn,editedKo){return `다음 한국어 발표 문단을 자연스러운 중급 영어로 번역해 주세요.
 수정한 한국어의 의미를 기준으로 번역하고, 기본 영어는 단어·숙어·성경 용어만 참고하세요. 기존 말투나 문장 구조를 따라 할 필요는 없습니다.
@@ -253,7 +257,7 @@ function applyBilingualPaste(d,text,options={}){
  // Preserve legacy text and every existing row/history, including empty rows with undo records.
  if(!d.paragraphDrafts?.length)d.paragraphDrafts=options.flat&&!d.ko&&!d.en?[{ko:'',en:'',sentencePairs:[]}]:userChapterDrafts(d.ko||'',d.en||'',options.flat);
  if(options.flat){const target=d.paragraphDrafts[0];if(!target.sentencePairs?.length&&(d.ko||d.en))target.sentencePairs=userChapterDrafts(d.ko||'',d.en||'',true)[0].sentencePairs;target.sentencePairs=target.sentencePairs||[];target.sentencePairs.push(...added.flatMap(p=>p.sentencePairs));for(const p of added)target.translationHistory=[...(target.translationHistory||[]),...(p.translationHistory||[])];syncSentencePairs(target);joinParagraphs(d);return 0}
- const index=d.paragraphDrafts.length;d.paragraphDrafts.push(...added);joinParagraphs(d);return index;
+ const index=d.paragraphDrafts.length;d.paragraphDrafts.push(...added);alignSourceBlocks(d);d.paragraphRevision=(d.paragraphRevision||0)+1;joinParagraphs(d);return index;
 }
 function newSentencePair(ko='',en='',extra={}){return {id:'s'+crypto.randomUUID(),ko,en,stale:true,...extra}}
 // Source blocks may carry pre-computed semantic pairs (meaning-based groups from the supplied original); otherwise pair by position.
@@ -368,12 +372,14 @@ function scopedDocuments(saved,current,scope){
  if(incoming.source&&!target.source)target.source=structuredClone(incoming.source);
  const blocks=target.source?.blocks,own=!blocks;for(const field of ['title','reference'])if(own&&field in incoming)target[field]=incoming[field];
  if(incoming.paragraphDrafts){
-  if(own){target.paragraphDrafts=target.paragraphDrafts||userChapterDrafts(target.ko,target.en);while(target.paragraphDrafts.length<incoming.paragraphDrafts.length)target.paragraphDrafts.push({ko:'',en:'',stale:true,sentencePairs:[]});}
+  if(own)target.paragraphDrafts=target.paragraphDrafts||userChapterDrafts(target.ko,target.en);
   if(!target.paragraphDrafts){const ko=target.ko.split(/\n\s*\n/),en=target.en.split(/\n\s*\n/);target.paragraphDrafts=blocks.map((v,i)=>({ko:ko.length===blocks.length?ko[i]:(v.koRef?v.koRef+'\n':'')+v.ko,en:en.length===blocks.length?en[i]:(v.enRef?v.enRef+'\n':'')+v.en,stale:false}));}
+  // Never save fewer paragraphs than the working doc has (added ones stay blank until their language is saved).
+  while(target.paragraphDrafts.length<incoming.paragraphDrafts.length)target.paragraphDrafts.push({ko:'',en:'',stale:true,sentencePairs:[]});alignSourceBlocks(target);
   const selected=target.paragraphDrafts[scope.blockIndex],draft=incoming.paragraphDrafts[scope.blockIndex];if(!selected||!draft)throw Error('저장할 문단을 확인하세요.');
   const changed=selected[scope.language]!==draft[scope.language];contentChanged=changed;if(own){if(typeof draft.title==='string')selected.title=draft.title;else delete selected.title}
   if(draft.sentencePairs){
-   if(own)selected.sentencePairs=selected.sentencePairs||[];else seedSentencePairs(selected,blocks[scope.blockIndex],scope.blockIndex);
+   if(own)selected.sentencePairs=selected.sentencePairs||[];else seedSentencePairs(selected,target.source.blocks[scope.blockIndex],scope.blockIndex);
    const opposite=scope.language==='ko'?'en':'ko',previous=selected.sentencePairs;
    const pairs=draft.sentencePairs.map(row=>{const old=previous.find(v=>v.id===row.id);return {...structuredClone(row),[opposite]:old?.[opposite]||'',stale:row.stale||old?.ko!==row.ko,matchReview:row.matchReview||!old}});
    // Preserve saved opposite-language rows after a structural edit. They remain visible for matching.
@@ -427,21 +433,20 @@ function splitParagraph(d,b,at){const p=d.paragraphDrafts?.[b];if(!p?.sentencePa
  d.ratings=remapBlockRatings(d.ratings,(i,rest)=>i<b?i:i>b?i+1:rest==='paragraph'?null:ids.has(rest)?b+1:b);joinParagraphs(d);return d}
 // Copied default chapters: source blocks b and b+1 merge too (index alignment kept; refs inlined so sourceText stays identical). Never across a 소제목/section.
 function canMergeParagraphs(d,b){const s=d.source?.blocks,x=s?.[b],y=s?.[b+1],sec=v=>Number.isSafeInteger(v.section)&&v.section>0?v.section:1;return !!d.paragraphDrafts?.[b+1]&&(!y||(x.type!=='heading'&&y.type!=='heading'&&sec(x)===sec(y)))}
-function mergeParagraphs(d,b){const s=d.source?.blocks;if(!canMergeParagraphs(d,b))throw Error('합칠 문단을 확인하세요.');if(s)for(const i of [b,b+1])if(d.paragraphDrafts[i]&&s[i])seedSentencePairs(d.paragraphDrafts[i],s[i],i);const p=d.paragraphDrafts?.[b],q=d.paragraphDrafts?.[b+1];if(!p?.sentencePairs||!q?.sentencePairs)throw Error('합칠 문단을 확인하세요.');
- if(s?.[b+1]){const x=s[b],y=s[b+1],w=(v,l)=>(v[l+'Ref']?v[l+'Ref']+'\n':'')+v[l],{koRef,enRef,...rest}=x;s.splice(b,2,{...rest,type:'paragraph',ko:w(x,'ko')+'\n\n'+w(y,'ko'),en:w(x,'en')+'\n\n'+w(y,'en'),pairs:[...sourceSentencePairs(x),...sourceSentencePairs(y)]})}
+function mergeParagraphs(d,b){alignSourceBlocks(d);const s=d.source?.blocks;if(!canMergeParagraphs(d,b))throw Error('합칠 문단을 확인하세요.');if(s)for(const i of [b,b+1])if(d.paragraphDrafts[i]&&s[i])seedSentencePairs(d.paragraphDrafts[i],s[i],i);const p=d.paragraphDrafts?.[b],q=d.paragraphDrafts?.[b+1];if(!p?.sentencePairs||!q?.sentencePairs)throw Error('합칠 문단을 확인하세요.');
+ if(s?.[b+1]){const x=s[b],y=s[b+1],w=(v,l)=>(v[l+'Ref']?v[l+'Ref']+'\n':'')+v[l],{koRef,enRef,...rest}=x;s.splice(b,2,{...rest,type:'paragraph',ko:[w(x,'ko'),w(y,'ko')].filter(Boolean).join('\n\n'),en:[w(x,'en'),w(y,'en')].filter(Boolean).join('\n\n'),pairs:[...sourceSentencePairs(x),...sourceSentencePairs(y)]})}
  p.sentencePairs=[...p.sentencePairs,...q.sentencePairs];for(const f of ['translationHistory','sentenceHistory'])if(q[f])p[f]=[...(p[f]||[]),...q[f]];syncSentencePairs(p);d.paragraphDrafts.splice(b+1,1);
  d.ratings=remapBlockRatings(d.ratings,(i,rest)=>i<b?i:i>b+1?i-1:rest==='paragraph'?null:b);joinParagraphs(d);return d}
 // Removes paragraph b; a clone stays in d.paragraphHistory (survives beyond the one-step 문단 되돌리기).
 // Copied default chapters keep paragraphDrafts index-aligned with source.blocks, so the doc's own source block goes too (and a 소제목 left with no paragraph).
-function deleteParagraph(d,b){const p=d.paragraphDrafts?.[b],blocks=d.source?.blocks,sec=v=>Number.isSafeInteger(v.section)&&v.section>0?v.section:1;if(!Number.isInteger(b)||!p)throw Error('삭제할 문단을 확인하세요.');if(chapterBlocks(d).filter(v=>v.type!=='heading').length<2)throw Error('문단이 하나뿐이면 삭제할 수 없습니다.');
+function deleteParagraph(d,b){alignSourceBlocks(d);const p=d.paragraphDrafts?.[b],blocks=d.source?.blocks,sec=v=>Number.isSafeInteger(v.section)&&v.section>0?v.section:1;if(!Number.isInteger(b)||!p)throw Error('삭제할 문단을 확인하세요.');if(chapterBlocks(d).filter(v=>v.type!=='heading').length<2)throw Error('문단이 하나뿐이면 삭제할 수 없습니다.');
  const gone=[b];if(blocks&&b<blocks.length){const s=sec(blocks[b]),h=blocks.findIndex(v=>v.type==='heading'&&sec(v)===s);if(h>=0&&!blocks.some((v,i)=>i!==b&&v.type!=='heading'&&sec(v)===s))gone.push(h)}
  d.paragraphHistory=d.paragraphHistory||[];d.paragraphHistory.push({...structuredClone(p),index:b,deletedAt:new Date().toISOString()});
  for(const i of [...gone].sort((x,y)=>y-x)){d.paragraphDrafts.splice(i,1);if(blocks&&i<blocks.length)blocks.splice(i,1)}
  d.ratings=remapBlockRatings(d.ratings,i=>gone.includes(i)?null:i-gone.filter(g=>g<i).length);joinParagraphs(d);return d}
 // 문단 편집 모달 (2026-12-14): moves paragraph from→to (final index). Copied chapters move their source block too (index alignment kept), may cross a 소제목,
 // and the moved block takes its new neighbour's section. Ratings 'block-<n>-…' follow the paragraph; Korean-only source.paragraphs follow when aligned.
-function moveParagraph(d,from,to){const ps=d.paragraphDrafts,s=d.source?.blocks,n=ps?.length,sec=v=>Number.isSafeInteger(v?.section)&&v.section>0?v.section:1;
- // ponytail: copied chapters whose drafts outgrew source.blocks can't be reordered; pad blocks if that case ever shows up.
+function moveParagraph(d,from,to){alignSourceBlocks(d);const ps=d.paragraphDrafts,s=d.source?.blocks,n=ps?.length,sec=v=>Number.isSafeInteger(v?.section)&&v.section>0?v.section:1;
  if(![from,to].every(i=>Number.isInteger(i)&&i>=0&&i<n)||chapterBlocks(d)[from].type==='heading'||(s&&s.length!==n))throw Error('옮길 문단을 확인하세요.');
  if(from===to)return d;const order=[...ps.keys()];order.splice(to,0,order.splice(from,1)[0]);const re=a=>{const c=[...a];a.splice(0,a.length,...order.map(i=>c[i]))},inv=[];order.forEach((old,k)=>inv[old]=k);
  re(ps);if(s){re(s);const near=s[to-1]||s[to+1];if(sec(s[to])!==sec(near))s[to]={...s[to],section:sec(near)}}
@@ -450,7 +455,7 @@ function moveParagraph(d,from,to){const ps=d.paragraphDrafts,s=d.source?.blocks,
 // Fields every paragraph op touches; 문단 되돌리기 restores this snapshot.
 function paragraphSnapshot(d){return structuredClone({paragraphDrafts:d.paragraphDrafts,ratings:d.ratings||{},ko:d.ko,en:d.en,confirmed:d.confirmed,...(d.source&&{source:d.source})})}
 // Staged copy for the modal (plus paragraphHistory, which delete appends to). Copied chapters are seeded at their original indexes first so sentence ids stay b<i>s<k>.
-function stageParagraphs(d){const st={...paragraphSnapshot(d),...(d.paragraphHistory&&{paragraphHistory:structuredClone(d.paragraphHistory)})},b=st.source?.blocks;if(b)st.paragraphDrafts.forEach((p,i)=>{if(b[i]&&b[i].type!=='heading')seedSentencePairs(p,b[i],i)});return st}
+function stageParagraphs(d){const st=alignSourceBlocks({...paragraphSnapshot(d),...(d.paragraphHistory&&{paragraphHistory:structuredClone(d.paragraphHistory)})}),b=st.source?.blocks;if(b)st.paragraphDrafts.forEach((p,i)=>{if(b[i]&&b[i].type!=='heading')seedSentencePairs(p,b[i],i)});return st}
 function commitParagraphStage(d,st,reason='문단 편집 이전 원고'){const before=paragraphSnapshot(d);d.history=d.history||[];d.history.push({ko:d.ko,en:d.en,savedAt:new Date().toISOString(),reason});Object.assign(d,st);d.paragraphRevision=(d.paragraphRevision||0)+1;return before}
 function undoParagraphEdit(d,before){Object.assign(d,structuredClone(before));d.paragraphRevision=(d.paragraphRevision||0)+1}
 // 어려운 문장 ★: row.difficult (true or absent) rides on the sentence pair itself, so paragraph split/merge, 장 합치기 and delete-undo carry it with the row; ratings resets never touch it.
@@ -517,7 +522,7 @@ function edit(){const flat=!!chap()?.flat,d=doc(),own=!d.source?.blocks,truth=is
  ${truth?'':`<section id="translation-import" class="translation-import" hidden aria-label="영어 번역 붙여넣기"><div class="import-heading"><h2>영어 번역 붙여넣기</h2><button id="close-translation-import" class="action-button">닫기</button></div><textarea id="bulk-english" aria-label="ChatGPT 영어 번역" placeholder="1. First English sentence.&#10;2. Second English sentence."></textarea><p id="bulk-match-status" role="status"></p><ol id="bulk-match-preview"></ol><div class="import-actions"><button id="apply-bulk-english" class="primary action-button" disabled>매칭 적용</button></div></section>`}
  ${truth?'':bilingualPastePanel()}
  ${truth?'':requestPanel()}
- ${truth?(d.source?`<details class="original-paragraph"><summary>기본 원고 보기</summary><div class="source-columns"><div><span class="language-label">기본 원고</span><p>${esc(sourceKo)}</p></div></div></details>`:''):own?titleField(d)+referenceField(d):`<details class="original-paragraph"><summary>기본 문단 보기</summary><div class="source-columns"><div><span class="language-label">한국어 원본</span><p>${esc(sourceKo)}</p></div><div><span class="language-label">영어 원본</span><p>${esc(sourceEn)}</p></div></div></details>`}
+ ${truth?(d.source?`<details class="original-paragraph"><summary>기본 원고 보기</summary><div class="source-columns"><div><span class="language-label">기본 원고</span><p>${esc(sourceKo)}</p></div></div></details>`:''):own?titleField(d)+referenceField(d):`<details class="original-paragraph"><summary>기본 문단 보기</summary><div class="source-columns"><div><span class="language-label">한국어 원본</span><p>${esc(sourceKo||'추가한 문단입니다.')}</p></div><div><span class="language-label">영어 원본</span><p>${esc(sourceEn||'추가한 문단입니다.')}</p></div></div></details>`}
  ${paragraphNav(d,navItems,selectedBlock,true)}<div class="editor-bottom-bar"><button id="show-full-draft" class="full-draft-toggle" aria-expanded="false" aria-controls="full-draft-content">전체 대본 보기</button><div class="practice-footer-actions"><button id="practice-all" class="${flat?'primary':''}">${flat?'암기 연습':'전체 대본 연습'}</button>${flat?'':'<button id="practice-block" class="primary">이 문단 연습</button>'}</div></div><div id="full-draft-content" class="full-draft" hidden>${truth?`<div class="truth-script" id="full-ko">${truthScriptHtml(d,solo)}</div>`:`<div class="source-columns"><div><span class="language-label">한국어</span><p id="full-ko">${esc(d.ko)}</p></div><div><span class="language-label">영어</span><p id="full-en">${esc(d.en)}</p></div></div>`}</div>`;
  bindBilingualPaste(d);
  $('#show-full-draft').onclick=()=>{const panel=$('#full-draft-content'),button=$('#show-full-draft');panel.hidden=!panel.hidden;button.setAttribute('aria-expanded',String(!panel.hidden));button.textContent=panel.hidden?'전체 대본 보기':'전체 대본 접기'};
@@ -635,7 +640,7 @@ function bindBilingualPaste(d){
  field.oninput=update;if(split)split.onchange=update;
  button.onclick=()=>{if(key()!==chapterKey||!panel.isConnected||curMode()!=='bilingual')return;
   if(snapshot!==JSON.stringify(d)||previewText!==field.value||previewSplit!==(!chap()?.flat&&!!split?.checked)){update();return toast('대본이 변경되었습니다. 미리보기를 다시 확인하세요.')}
-  try{selectedBlock=applyBilingualPaste(d,previewText,{splitParagraphs:previewSplit,flat:!!chap()?.flat});selectedSection=Number(chapterBlocks(d)[selectedBlock]?.section)||1;persist();render();toast(chap()?.flat?'한영 짝을 원고 뒤에 추가했습니다. 보관하려면 한국어와 영어를 각각 저장하세요.':'한영 짝을 새 문단으로 추가했습니다. 보관하려면 한국어와 영어를 각각 저장하세요.')}catch(e){status.textContent=e.message;button.disabled=true}
+  try{selectedBlock=applyBilingualPaste(d,previewText,{splitParagraphs:previewSplit,flat:!!chap()?.flat});selectedSection=Number(chapterBlocks(d)[selectedBlock]?.section)||1;persist();render();toast(chap()?.flat?'한영 짝을 원고 뒤에 추가했습니다. 보관하려면 한국어와 영어를 각각 저장하세요.':'한영 짝을 새 문단으로 추가했습니다. 보관하려면 전체 저장을 눌러 주세요.')}catch(e){status.textContent=e.message;button.disabled=true}
  };
 }
 function composeEdit(){const d=doc(),en=curMode()==='en',ko=isKo(),legacyEn=ko||en?'':d.en.trim(),composeInput=ko||en?null:defaultBilingualComposeInput(openBilingualPaste);$('#content').innerHTML=`${composeInput?`<div class="np-seg compose-input-method" role="group" aria-label="원고 입력 방법"><label><input id="compose-input-ko" type="radio" name="compose-input" value="ko" ${composeInput==='ko'?'checked':''}><span>한국어만 붙여넣기</span></label><label><input id="compose-input-cross" type="radio" name="compose-input" value="cross" ${composeInput==='cross'?'checked':''}><span>한영 교차 붙여넣기</span></label></div>`:''}<section id="compose-korean" class="compose" ${composeInput==='cross'?'hidden':''}><div class="compose-head"><span class="compose-chip">${(en?d.en:d.ko).trim()||legacyEn?'작성 중':'원고 없음'}</span></div><ol class="legacy-steps" aria-label="작성 순서">${en?'<li><b>1</b>영어 원고 붙여넣기</li><li><b>2</b>문장으로 나누기</li><li><b>3</b>문장·문단 암기와 리허설</li>':ko?'<li><b>1</b>한국어 원고 붙여넣기</li><li><b>2</b>문장으로 나누기</li><li><b>3</b>문장·문단 암기와 리허설</li>':'<li><b>1</b>한국어 원고 붙여넣기</li><li><b>2</b>번역 요청 복사 → ChatGPT</li><li><b>3</b>영어 붙여넣고 번호별로 연결</li>'}</ol>${ko?'':titleField(d)}${en?`<label class="compose-field">영어 원고<textarea id="en" class="compose-manuscript" placeholder="영어 원고를 붙여넣으세요. ${chap()?.flat?'통으로 작성합니다.':'빈 줄로 문단을 나눌 수 있습니다.'}">${esc(d.en)}</textarea></label>`:`<label class="compose-field">한국어 원고<textarea id="ko" class="compose-manuscript" placeholder="한국어 원고를 붙여넣으세요. ${chap()?.flat?'통으로 작성합니다.':'빈 줄로 문단을 나눌 수 있습니다.'}">${esc(d.ko)}</textarea></label>`}${legacyEn?`<label class="compose-field">영어 원고 (기존)<textarea id="en" class="compose-manuscript">${esc(d.en)}</textarea><small>문장으로 나누면 한국어와 번호별로 연결합니다.</small></label>`:''}${ko||en?'':referenceField(d)}<div class="compose-actions"><button id="compose-save">임시 저장</button><button id="compose-split" class="primary">문장으로 나누기</button></div></section>${ko||en?'':bilingualPastePanel(composeInput)}`;
@@ -711,7 +716,7 @@ async function saveProject(scope=null){
  const destination=store.kind==='supabase'?'클라우드':'파일';
  const buttons=['save-file','save-ko','save-en'].map(id=>$('#'+id)).filter(Boolean);buttons.forEach(b=>b.disabled=true);
  try{
-  let result;if(scope){const d=data.documents[scope.collectionId+'/'+scope.chapterId];if(!d)throw Error('저장할 대본을 확인하세요.');if((d.paragraphRevision||0)!==(store.savedState()?.documents[scope.collectionId+'/'+scope.chapterId]?.paragraphRevision||0))throw Error('문단을 나누거나 합치거나 삭제한 뒤에는 전체 저장을 눌러 주세요.');result=await store.saveDoc(scope.collectionId,scope.chapterId,d,{language,blockIndex:scope.blockIndex,state:data})}else result=await store.saveAll(data);
+  let result;if(scope){const d=data.documents[scope.collectionId+'/'+scope.chapterId];if(!d)throw Error('저장할 대본을 확인하세요.');if((d.paragraphRevision||0)!==(store.savedState()?.documents[scope.collectionId+'/'+scope.chapterId]?.paragraphRevision||0))throw Error('문단을 추가하거나 나누거나 합치거나 삭제한 뒤에는 전체 저장을 눌러 주세요.');result=await store.saveDoc(scope.collectionId,scope.chapterId,d,{language,blockIndex:scope.blockIndex,state:data})}else result=await store.saveAll(data);
   $('#save').textContent=scope?`${label} ${destination} 저장됨`:revision===editRevision?`${destination} 저장됨`:'새 수정 있음 · 저장 필요';
   for(const lang of ['ko','en']){const status=$('#saved-'+lang);if(status)status.textContent=languageSaveStatus(lang)}
   toast(result?.warning||`${label}${scope?' 문단':''}을 ${destination}에 저장했습니다.`);
