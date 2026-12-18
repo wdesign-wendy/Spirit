@@ -1308,3 +1308,6 @@ body{overflow-wrap:break-word}
  .pe-actions button{flex:1}
  .pedit-open{padding:0 12px}
 }
+
+/* Cloud autosync (2026-12-18): one "지금 저장" button, language-only saves hidden */
+.cloud-sync .save-action{display:none!important}
