@@ -18,14 +18,14 @@ export function createSupabaseStore({client,userId,projectId,storage,emptyState,
   const canonical=v=>Array.isArray(v)?v.map(canonical):v&&typeof v==='object'?Object.fromEntries(Object.keys(v).sort().map(k=>[k,canonical(v[k])])):v;
   const same=(a,b)=>JSON.stringify(canonical(a))===JSON.stringify(canonical(b));
   let saved=null,loaded=false,busy=false,invalidated=false,working=null,writeQueue=Promise.resolve();
-  const deadline=promise=>{let timer;return Promise.race([promise,new Promise((_,reject)=>timer=setTimeout(()=>reject(Error('접근 권한 확인 시간이 초과되었습니다.')),10000))]).finally(()=>clearTimeout(timer));};
+  const deadline=promise=>{let timer;return Promise.race([promise,new Promise((_,reject)=>timer=setTimeout(()=>reject(Object.assign(Error('접근 권한 확인 시간이 초과되었습니다.'),{code:'network'})),10000))]).finally(()=>clearTimeout(timer));};
   const failure=(message,code='failed')=>Object.assign(new Error(message),{code});
   const check=()=>{if(invalidated)throw failure('로그인이 바뀌었습니다. 다시 로그인해 주세요.','auth');};
   const read=async key=>{const raw=await storage.get(key);return raw?await vault.open(JSON.parse(raw),key===draftKey?'cache':'backup'):null;};
   const write=async(key,value)=>{const encrypted=await vault.seal(value,key===draftKey?'cache':'backup');check();await storage.set(key,JSON.stringify(encrypted));};
   const flush=()=>{writeQueue=writeQueue.catch(()=>{}).then(()=>write(draftKey,{state:clone(working),saved:clone(saved)}));return writeQueue;};
   const validSnapshot=v=>v&&Number.isSafeInteger(v.version)&&v.version>=0&&toState(v.state);
-  const apiError=e=>e?.code==='42501'?failure('접근 권한이 취소되었거나 허용되지 않은 계정입니다.','denied'):e?.code==='40001'||e?.code==='23505'?failure('다른 기기에서 먼저 저장했습니다. 현재 대본을 백업한 뒤 클라우드 저장본을 불러와 주세요.','conflict'):e?.code==='42P01'||e?.code==='PGRST202'||e?.code==='PGRST205'?failure('클라우드 테이블이 준비되지 않았습니다. SQL 마이그레이션 적용을 확인해 주세요.','setup'):failure('클라우드에 연결하지 못했습니다. 로그인과 네트워크를 확인해 주세요.');
+  const apiError=e=>e?.code==='42501'?failure('접근 권한이 취소되었거나 허용되지 않은 계정입니다.','denied'):e?.code==='40001'||e?.code==='23505'?failure('다른 기기에서 먼저 저장했습니다. 현재 대본을 백업한 뒤 클라우드 저장본을 불러와 주세요.','conflict'):e?.code==='42P01'||e?.code==='PGRST202'||e?.code==='PGRST205'?failure('클라우드 테이블이 준비되지 않았습니다. SQL 마이그레이션 적용을 확인해 주세요.','setup'):failure('클라우드에 연결하지 못했습니다. 로그인과 네트워크를 확인해 주세요.','network');
   async function owner(){check();const {data,error}=await deadline(client.auth.getUser());check();if(error||data?.user?.id!==userId)throw failure('로그인이 만료되었거나 계정이 바뀌었습니다. 다시 로그인해 주세요.','auth');const access=await deadline(client.rpc('spirit_access_status'));check();if(access.error)throw apiError(access.error);if(access.data!==true){invalidated=true;vault.lock();onAccessDenied?.();throw failure('접근 권한이 취소되었거나 허용되지 않은 계정입니다.','denied');}}
 
   const store={
@@ -38,7 +38,10 @@ export function createSupabaseStore({client,userId,projectId,storage,emptyState,
     invalidate(){invalidated=true;vault.lock();},
     savedState(){check();return saved?clone(saved.state):null;},
     async fetchSaved(){await owner();let response;try{response=await client.from('spirit_states').select('state,version,updated_at').eq('user_id',userId).maybeSingle();}catch{throw apiError();}check();if(response.error)throw apiError(response.error);if(!response.data)return {exists:false,version:0,state:emptyState(),legacy:false};const state=toState(await vault.open(response.data.state,'state'));check();if(!state||!Number.isSafeInteger(response.data.version))throw failure('클라우드 저장본 형식이 올바르지 않습니다.');return {exists:true,version:response.data.version,savedAt:response.data.updated_at,state,legacy:false};},
-    acceptSaved(snapshot){check();saved={version:snapshot.version||0,savedAt:snapshot.savedAt,state:clone(snapshot.state||emptyState())};},
+    async remoteVersion(){check();let r;try{r=await deadline(client.from('spirit_states').select('version').eq('user_id',userId).maybeSingle());}catch{throw apiError();}check();if(r.error)throw apiError(r.error);return r.data?.version??0;},
+    savedVersion(){return saved?.version??0;},
+    isDirty(){return !!(working&&saved&&!same(working,saved.state));},
+    acceptSaved(snapshot){check();const previous=saved;saved={version:snapshot.version||0,savedAt:snapshot.savedAt,state:clone(snapshot.state||emptyState())};return previous;},
     async load(){
       await owner();let cached=null;try{cached=await read(draftKey);}catch{throw failure('이 계정의 브라우저 임시 저장본을 읽을 수 없습니다. 저장소를 지우지 말고 백업을 확인해 주세요.');}
       if(cached&&(!toState(cached.state)||!validSnapshot(cached.saved)))throw failure('이 계정의 임시 저장 형식이 올바르지 않습니다.');
@@ -68,4 +71,36 @@ export function createSupabaseStore({client,userId,projectId,storage,emptyState,
     async saveDoc(collectionId,chapterId,doc,{language,blockIndex,state}){await this.cache(state);const base=this.savedState()||emptyState(),k=collectionId+'/'+chapterId,mode=state.collections.find(c=>c.id===collectionId)?.mode;const documents=scopedDocuments(base.documents,{[k]:doc},{chapterKey:k,blockIndex,language,mode});return this.post({format:'spirit-v2',collections:clone(state.collections),documents,trash:clone(state.trash||[])});}
   };
   return store;
+}
+// Cloud autosync (DOM-free): debounced whole-state save, single-flight posts, version polling. Never merges two devices' edits:
+// a newer remote with local unsaved edits (or a save conflict) pauses autosave until the app resolves it via onConflict → resume().
+export function createAutoSync({store,getState,apply,isBusy=()=>false,onStatus=()=>{},onConflict=()=>{},delay=3000,timers=globalThis}){
+  let timer=null,saving=null,again=false,paused=false,pending=null,stopped=false;
+  const fail=e=>{if(e?.code==='conflict')return conflict();onStatus(e?.code==='network'?'offline':'error',e);return false;};
+  function conflict(){paused=true;timers.clearTimeout(timer);timer=null;onStatus('conflict');if(isBusy())pending='conflict';else{pending=null;onConflict();}return false;}
+  function save(){
+    timers.clearTimeout(timer);timer=null;if(stopped||paused)return Promise.resolve(false);if(saving){again=true;return saving;}
+    saving=(async()=>{try{do{again=false;onStatus('saving');await store.saveAll(getState());}while(again&&!paused);onStatus(timer?'pending':'saved');return true;}catch(e){return fail(e);}finally{saving=null;}})();
+    return saving;
+  }
+  async function pull(){
+    if(stopped||saving)return;if(paused)return idle();
+    let v;try{v=await store.remoteVersion();}catch(e){return void fail(e);}
+    if(stopped||paused||saving)return;
+    if(v<=store.savedVersion()){if(store.isDirty()&&!timer)await save();return;} // also retries drafts left by offline/failed saves
+    if(timer||store.isDirty())return void conflict();
+    if(isBusy()){pending='pull';return;}
+    pending=null;
+    try{const snap=await store.fetchSaved();if(stopped||paused)return;if(timer||saving||store.isDirty())return void conflict();await apply(snap);onStatus('saved');}catch(e){fail(e);}
+  }
+  function idle(){if(!pending||isBusy())return;const p=pending;pending=null;return p==='conflict'?onConflict():pull();}
+  return {
+    schedule(){if(stopped)return;if(paused)return onStatus('conflict');timers.clearTimeout(timer);timer=timers.setTimeout(save,delay);onStatus('pending');},
+    saveNow(){if(paused){onConflict();return Promise.resolve(false);}return save();},
+    flush(){return !paused&&(timer||store.isDirty())?save():saving||Promise.resolve(!store.isDirty());},
+    pull,idle,
+    resume(){paused=false;pending=null;if(store.isDirty())this.schedule();else onStatus('saved');},
+    stop(){stopped=true;timers.clearTimeout(timer);timer=null;},
+    get paused(){return paused;}
+  };
 }
