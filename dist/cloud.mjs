@@ -1,5 +1,5 @@
 import {config} from './config.js';
-import {createSupabaseStore} from './supabase-store.mjs';
+import {createSupabaseStore,createBrowserStorage} from './supabase-store.mjs';
 import {createVault} from './vault.mjs';
 
 export function validatePasswordChange(password,confirm){
@@ -141,7 +141,8 @@ export async function startCloud({helpers,onSessionEnd,beforeLogout,onToast,sett
  }
  function finish(user,vault){
   activeId=user.id;activeVault=vault;
-  activeStore=createSupabaseStore({client,userId:activeId,projectId,storage:localStorage,...helpers,vault,onAccessDenied:()=>endSession('접근 권한이 취소되었습니다.')});
+  navigator.storage?.persist?.().catch(()=>{});
+  activeStore=createSupabaseStore({client,userId:activeId,projectId,storage:createBrowserStorage({indexedDB:globalThis.indexedDB,localStorage}),...helpers,vault,onAccessDenied:()=>endSession('접근 권한이 취소되었습니다.')});
   const email=document.createElement('span');email.className='account-email';email.textContent=user.email||'내 계정';email.title=email.textContent;controls.prepend(email);
   const changePassword=document.createElement('button');changePassword.type='button';changePassword.textContent='비밀번호 변경';changePassword.className='action-button';changePassword.onclick=()=>{if(!activeId||loadingScripts)return;closePasswordDialog?.();const epoch=generation;closePasswordDialog=passwordChangeDialog(client,onToast,()=>!!activeId&&epoch===generation);};controls.prepend(changePassword);
   
