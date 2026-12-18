@@ -1,4 +1,15 @@
 // No DOM or SDK import: inject a client so the adapter can be tested offline.
+// Async key-value storage: IndexedDB first (phone localStorage is ~5MB), localStorage as read fallback and as store when IndexedDB is unavailable.
+// localStorage originals are never deleted here except by remove() (logout), so older drafts survive the move.
+export function createBrowserStorage({indexedDB,localStorage}){
+  const db=new Promise((resolve,reject)=>{const r=indexedDB.open('spirit-cache',1);r.onupgradeneeded=()=>r.result.createObjectStore('kv');r.onsuccess=()=>resolve(r.result);r.onerror=()=>reject(r.error);}).catch(()=>null);
+  const run=(d,mode,fn)=>new Promise((resolve,reject)=>{const tx=d.transaction('kv',mode),r=fn(tx.objectStore('kv'));tx.oncomplete=()=>resolve(r.result);tx.onerror=tx.onabort=()=>reject(tx.error||r.error);});
+  return {
+    async get(key){const d=await db;const v=d?await run(d,'readonly',s=>s.get(key)):undefined;return v??localStorage.getItem(key);},
+    async set(key,value){const d=await db;if(d)await run(d,'readwrite',s=>s.put(value,key));else localStorage.setItem(key,value);},
+    async remove(key){const d=await db;if(d)await run(d,'readwrite',s=>s.delete(key));localStorage.removeItem(key);}
+  };
+}
 export function createSupabaseStore({client,userId,projectId,storage,emptyState,toState,pruneState,scopedDocuments,vault,onAccessDenied}) {
   const prefix=`spirit-cloud:${projectId}:${userId}`;
   const draftKey=prefix+':plain-draft';
@@ -10,8 +21,8 @@ export function createSupabaseStore({client,userId,projectId,storage,emptyState,
   const deadline=promise=>{let timer;return Promise.race([promise,new Promise((_,reject)=>timer=setTimeout(()=>reject(Error('접근 권한 확인 시간이 초과되었습니다.')),10000))]).finally(()=>clearTimeout(timer));};
   const failure=(message,code='failed')=>Object.assign(new Error(message),{code});
   const check=()=>{if(invalidated)throw failure('로그인이 바뀌었습니다. 다시 로그인해 주세요.','auth');};
-  const read=async key=>{const raw=storage.getItem(key);return raw?await vault.open(JSON.parse(raw),key===draftKey?'cache':'backup'):null;};
-  const write=async(key,value)=>{const encrypted=await vault.seal(value,key===draftKey?'cache':'backup');check();storage.setItem(key,JSON.stringify(encrypted));};
+  const read=async key=>{const raw=await storage.get(key);return raw?await vault.open(JSON.parse(raw),key===draftKey?'cache':'backup'):null;};
+  const write=async(key,value)=>{const encrypted=await vault.seal(value,key===draftKey?'cache':'backup');check();await storage.set(key,JSON.stringify(encrypted));};
   const flush=()=>{writeQueue=writeQueue.catch(()=>{}).then(()=>write(draftKey,{state:clone(working),saved:clone(saved)}));return writeQueue;};
   const validSnapshot=v=>v&&Number.isSafeInteger(v.version)&&v.version>=0&&toState(v.state);
   const apiError=e=>e?.code==='42501'?failure('접근 권한이 취소되었거나 허용되지 않은 계정입니다.','denied'):e?.code==='40001'||e?.code==='23505'?failure('다른 기기에서 먼저 저장했습니다. 현재 대본을 백업한 뒤 클라우드 저장본을 불러와 주세요.','conflict'):e?.code==='42P01'||e?.code==='PGRST202'||e?.code==='PGRST205'?failure('클라우드 테이블이 준비되지 않았습니다. SQL 마이그레이션 적용을 확인해 주세요.','setup'):failure('클라우드에 연결하지 못했습니다. 로그인과 네트워크를 확인해 주세요.');
@@ -23,7 +34,7 @@ export function createSupabaseStore({client,userId,projectId,storage,emptyState,
       // No storage cache or saved-version changes; RLS checks current invitation membership.
       await owner();try{const r=await deadline(client.from('spirit_default_chapters').select('stage,chapter,title_ko,title_en,mode,body,updated_at').order('stage').order('chapter'));check();if(r.error||!Array.isArray(r.data))return [];const seen=new Set();return r.data.filter(row=>{const id=row.stage+'/'+row.chapter;if(seen.has(id)||!Number.isInteger(row.stage)||row.stage<1||row.stage>5||!Number.isInteger(row.chapter)||row.chapter<1||row.chapter>10||typeof row.title_ko!=='string'||!row.title_ko.trim()||row.title_ko.length>120||typeof row.title_en!=='string'||!['bilingual','ko','en'].includes(row.mode))return false;if(row.body!==null&&!toState({format:'spirit-v2',collections:[{id:'template',name:'template',mode:'bilingual',order:0,chapters:[{id:'chapter',title:'',order:0,mode:row.mode}]}],documents:{'template/chapter':row.body},trash:[]}))return false;seen.add(id);return true}).map(row=>clone(row));}catch(e){check();return []}
     }, lastChapterKey:prefix+':last-chapter', backupKey:prefix+':plain-before-restore',
-    async clearAccountCache(){this.invalidate();await writeQueue.catch(()=>{});for(const key of [draftKey,this.backupKey,this.lastChapterKey])storage.removeItem(key);},
+    async clearAccountCache(){this.invalidate();await writeQueue.catch(()=>{});for(const key of [draftKey,this.backupKey,this.lastChapterKey])await storage.remove(key);},
     invalidate(){invalidated=true;vault.lock();},
     savedState(){check();return saved?clone(saved.state):null;},
     async fetchSaved(){await owner();let response;try{response=await client.from('spirit_states').select('state,version,updated_at').eq('user_id',userId).maybeSingle();}catch{throw apiError();}check();if(response.error)throw apiError(response.error);if(!response.data)return {exists:false,version:0,state:emptyState(),legacy:false};const state=toState(await vault.open(response.data.state,'state'));check();if(!state||!Number.isSafeInteger(response.data.version))throw failure('클라우드 저장본 형식이 올바르지 않습니다.');return {exists:true,version:response.data.version,savedAt:response.data.updated_at,state,legacy:false};},
