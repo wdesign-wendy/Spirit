@@ -1,5 +1,5 @@
 import {config} from './config.js';
-import {createSupabaseStore,createBrowserStorage} from './supabase-store.mjs';
+import {createSupabaseStore,createBrowserStorage,savedStateQuery,defaultChaptersQuery} from './supabase-store.mjs';
 import {createVault} from './vault.mjs';
 
 export function validatePasswordChange(password,confirm){
@@ -122,8 +122,10 @@ export async function startCloud({helpers,onSessionEnd,beforeLogout,onToast,sett
   void client?.auth.signOut({scope:'local'});
  }
  async function access(session){
-  const {data,error}=await deadline(client.auth.getUser());if(error||!data?.user||data.user.id!==session?.user?.id)throw Error('auth');
-  const result=await deadline(client.rpc('spirit_access_status'));if(result.error)throw Error('setup');if(result.data!==true)throw Error('denied');return data.user;
+  // Both checks run together. The token is passed because getUser() without it holds the SDK lock that the other request waits for.
+  const status=deadline(client.rpc('spirit_access_status'));status.catch(()=>{});
+  const {data,error}=await deadline(client.auth.getUser(session?.access_token));if(error||!data?.user||data.user.id!==session?.user?.id)throw Error('auth');
+  const result=await status;if(result.error)throw Error('setup');if(result.data!==true)throw Error('denied');return data.user;
  }
  async function authorize(session){
   if(!session?.user||authorizing||activeId===session.user.id||pending?.user.id===session.user.id)return;
@@ -131,18 +133,20 @@ export async function startCloud({helpers,onSessionEnd,beforeLogout,onToast,sett
   if(activeId&&activeId!==session.user.id){endSession();return;}
   const epoch=generation;authorizing=true;progress('로그인 확인 중…');
   try{
+   // Requested alongside the access checks to save round trips; RLS guards the rows and nothing is used until access() passes.
+   const settle=query=>Promise.resolve(query).catch(error=>({error})),preloaded=needsPassword?null:{saved:settle(savedStateQuery(client,session.user.id)),defaults:settle(defaultChaptersQuery(client))};
    const user=await access(session);if(epoch!==generation)return;
-   if(needsPassword){setMode('password');show();return;}
-   const remote=await client.from('spirit_states').select('state,version').eq('user_id',user.id).maybeSingle();if(remote.error)throw Error('setup');if(epoch!==generation)return;
+   if(needsPassword||!preloaded){setMode('password');show();return;}
+   const remote=await preloaded.saved;if(remote.error)throw Error('setup');if(epoch!==generation)return;
    const raw=localStorage.getItem(`spirit-cloud:${projectId}:${user.id}:draft`);
-   if(remote.data?.state?.format==='spirit-vault-v1'){pending={user,session,remote:remote.data.state,version:remote.data.version,raw,fresh:false};setMode('vault');show();}else{finish(user);}
+   if(remote.data?.state?.format==='spirit-vault-v1'){pending={user,session,remote:remote.data.state,version:remote.data.version,raw,fresh:false};setMode('vault');show();}else{finish(user,undefined,preloaded);}
   }catch(error){pending=null;show();setMode('login');tell(error.message==='denied'?'이 계정은 허용 명단에 없거나 초대가 취소되었습니다. 관리자에게 문의해 주세요.':error.message==='setup'?'접근 권한을 확인하지 못했습니다. SQL 적용과 네트워크를 확인해 주세요.':'로그인 정보를 확인하지 못했습니다. 다시 로그인해 주세요.');}
   finally{authorizing=false;if(!loadingScripts&&!submitting)progress();}
  }
- function finish(user,vault){
+ function finish(user,vault,preloaded){
   activeId=user.id;activeVault=vault;
   navigator.storage?.persist?.().catch(()=>{});
-  activeStore=createSupabaseStore({client,userId:activeId,projectId,storage:createBrowserStorage({indexedDB:globalThis.indexedDB,localStorage}),...helpers,vault,onAccessDenied:()=>endSession('접근 권한이 취소되었습니다.')});
+  activeStore=createSupabaseStore({client,userId:activeId,projectId,storage:createBrowserStorage({indexedDB:globalThis.indexedDB,localStorage}),...helpers,vault,preloaded,onAccessDenied:()=>endSession('접근 권한이 취소되었습니다.')});
   activeListen=voiceModule&&voiceModule.createCloudVoice({userId:user.id,url:settings.supabaseUrl,apikey:settings.supabaseKey,cache:voiceModule.createAudioCache({indexedDB:globalThis.indexedDB,userId:user.id}),getToken:async()=>{const {data}=await client.auth.getSession();if(data?.session?.user.id!==user.id)throw Error('auth');return data.session.access_token;}});
   const email=document.createElement('span');email.className='account-email';email.textContent=user.email||'내 계정';email.title=email.textContent;controls.prepend(email);
   const changePassword=document.createElement('button');changePassword.type='button';changePassword.textContent='비밀번호 변경';changePassword.className='action-button';changePassword.onclick=()=>{if(!activeId||loadingScripts)return;closePasswordDialog?.();const epoch=generation;closePasswordDialog=passwordChangeDialog(client,onToast,()=>!!activeId&&epoch===generation);};controls.prepend(changePassword);

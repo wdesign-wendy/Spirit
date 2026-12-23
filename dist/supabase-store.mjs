@@ -10,7 +10,12 @@ export function createBrowserStorage({indexedDB,localStorage}){
     async remove(key){const d=await db;if(d)await run(d,'readwrite',s=>s.delete(key));localStorage.removeItem(key);}
   };
 }
-export function createSupabaseStore({client,userId,projectId,storage,emptyState,toState,pruneState,scopedDocuments,vault,onAccessDenied}) {
+export const savedStateQuery=(client,userId)=>client.from('spirit_states').select('state,version,updated_at').eq('user_id',userId).maybeSingle();
+export const defaultChaptersQuery=client=>client.from('spirit_default_chapters').select('stage,chapter,title_ko,title_en,mode,body,updated_at').order('stage').order('chapter');
+// preloaded={saved,defaults}: responses login already requested. Pass it only after the same login passed the user and membership checks;
+// each is used once, by the first load, and every later call checks access again.
+export function createSupabaseStore({client,userId,projectId,storage,emptyState,toState,pruneState,scopedDocuments,vault,onAccessDenied,preloaded}) {
+  let firstSaved=preloaded?.saved,firstDefaults=preloaded?.defaults;
   const prefix=`spirit-cloud:${projectId}:${userId}`;
   const draftKey=prefix+':plain-draft';
   vault ||= {open:async v=>{if(v?.format==='spirit-vault-v1')throw Object.assign(Error('예전 잠금 비밀번호로 이전이 필요합니다.'),{code:'migration'});return structuredClone(v)},seal:async v=>structuredClone(v),lock(){}};
@@ -32,18 +37,18 @@ export function createSupabaseStore({client,userId,projectId,storage,emptyState,
     kind:'supabase', userId,
     async fetchDefaultChapters(){
       // No storage cache or saved-version changes; RLS checks current invitation membership.
-      await owner();try{const r=await deadline(client.from('spirit_default_chapters').select('stage,chapter,title_ko,title_en,mode,body,updated_at').order('stage').order('chapter'));check();if(r.error||!Array.isArray(r.data))return [];const seen=new Set();return r.data.filter(row=>{const id=row.stage+'/'+row.chapter;if(seen.has(id)||!Number.isInteger(row.stage)||row.stage<1||row.stage>5||!Number.isInteger(row.chapter)||row.chapter<1||row.chapter>10||typeof row.title_ko!=='string'||!row.title_ko.trim()||row.title_ko.length>120||typeof row.title_en!=='string'||!['bilingual','ko','en'].includes(row.mode))return false;if(row.body!==null&&!toState({format:'spirit-v2',collections:[{id:'template',name:'template',mode:'bilingual',order:0,chapters:[{id:'chapter',title:'',order:0,mode:row.mode}]}],documents:{'template/chapter':row.body},trash:[]}))return false;seen.add(id);return true}).map(row=>clone(row));}catch(e){check();return []}
+      const first=firstDefaults;firstDefaults=null;if(!first)await owner();try{const r=await deadline(first||defaultChaptersQuery(client));check();if(r.error||!Array.isArray(r.data))return [];const seen=new Set();return r.data.filter(row=>{const id=row.stage+'/'+row.chapter;if(seen.has(id)||!Number.isInteger(row.stage)||row.stage<1||row.stage>5||!Number.isInteger(row.chapter)||row.chapter<1||row.chapter>10||typeof row.title_ko!=='string'||!row.title_ko.trim()||row.title_ko.length>120||typeof row.title_en!=='string'||!['bilingual','ko','en'].includes(row.mode))return false;if(row.body!==null&&!toState({format:'spirit-v2',collections:[{id:'template',name:'template',mode:'bilingual',order:0,chapters:[{id:'chapter',title:'',order:0,mode:row.mode}]}],documents:{'template/chapter':row.body},trash:[]}))return false;seen.add(id);return true}).map(row=>clone(row));}catch(e){check();return []}
     }, lastChapterKey:prefix+':last-chapter', backupKey:prefix+':plain-before-restore',
     async clearAccountCache(){this.invalidate();await writeQueue.catch(()=>{});for(const key of [draftKey,this.backupKey,this.lastChapterKey])await storage.remove(key);},
     invalidate(){invalidated=true;vault.lock();},
     savedState(){check();return saved?clone(saved.state):null;},
-    async fetchSaved(){await owner();let response;try{response=await client.from('spirit_states').select('state,version,updated_at').eq('user_id',userId).maybeSingle();}catch{throw apiError();}check();if(response.error)throw apiError(response.error);if(!response.data)return {exists:false,version:0,state:emptyState(),legacy:false};const state=toState(await vault.open(response.data.state,'state'));check();if(!state||!Number.isSafeInteger(response.data.version))throw failure('클라우드 저장본 형식이 올바르지 않습니다.');return {exists:true,version:response.data.version,savedAt:response.data.updated_at,state,legacy:false};},
+    async fetchSaved(){const first=firstSaved;firstSaved=null;if(!first)await owner();let response;try{response=await (first||savedStateQuery(client,userId));}catch{throw apiError();}check();if(response.error)throw apiError(response.error);if(!response.data)return {exists:false,version:0,state:emptyState(),legacy:false};const state=toState(await vault.open(response.data.state,'state'));check();if(!state||!Number.isSafeInteger(response.data.version))throw failure('클라우드 저장본 형식이 올바르지 않습니다.');return {exists:true,version:response.data.version,savedAt:response.data.updated_at,state,legacy:false};},
     async remoteVersion(){check();let r;try{r=await deadline(client.from('spirit_states').select('version').eq('user_id',userId).maybeSingle());}catch{throw apiError();}check();if(r.error)throw apiError(r.error);return r.data?.version??0;},
     savedVersion(){return saved?.version??0;},
     isDirty(){return !!(working&&saved&&!same(working,saved.state));},
     acceptSaved(snapshot){check();const previous=saved;saved={version:snapshot.version||0,savedAt:snapshot.savedAt,state:clone(snapshot.state||emptyState())};return previous;},
     async load(){
-      await owner();let cached=null;try{cached=await read(draftKey);}catch{throw failure('이 계정의 브라우저 임시 저장본을 읽을 수 없습니다. 저장소를 지우지 말고 백업을 확인해 주세요.');}
+      check();if(!firstSaved)await owner();let cached=null;try{cached=await read(draftKey);}catch{throw failure('이 계정의 브라우저 임시 저장본을 읽을 수 없습니다. 저장소를 지우지 말고 백업을 확인해 주세요.');}
       if(cached&&(!toState(cached.state)||!validSnapshot(cached.saved)))throw failure('이 계정의 임시 저장 형식이 올바르지 않습니다.');
       const remote=await this.fetchSaved();
       const dirty=cached&&!same(cached.state,cached.saved.state);
