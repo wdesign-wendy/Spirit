@@ -143,7 +143,7 @@ export async function startCloud({helpers,onSessionEnd,beforeLogout,onToast,sett
   activeId=user.id;activeVault=vault;
   navigator.storage?.persist?.().catch(()=>{});
   activeStore=createSupabaseStore({client,userId:activeId,projectId,storage:createBrowserStorage({indexedDB:globalThis.indexedDB,localStorage}),...helpers,vault,onAccessDenied:()=>endSession('접근 권한이 취소되었습니다.')});
-  activeListen=voiceModule&&voiceModule.createCloudVoice({userId:user.id,url:settings.supabaseUrl+'/functions/v1/spirit-tts',apikey:settings.supabaseKey,cache:voiceModule.createAudioCache({indexedDB:globalThis.indexedDB,userId:user.id}),getToken:async()=>{const {data}=await client.auth.getSession();if(data?.session?.user.id!==user.id)throw Error('auth');return data.session.access_token;}});
+  activeListen=voiceModule&&voiceModule.createCloudVoice({userId:user.id,url:settings.supabaseUrl,apikey:settings.supabaseKey,cache:voiceModule.createAudioCache({indexedDB:globalThis.indexedDB,userId:user.id}),getToken:async()=>{const {data}=await client.auth.getSession();if(data?.session?.user.id!==user.id)throw Error('auth');return data.session.access_token;}});
   const email=document.createElement('span');email.className='account-email';email.textContent=user.email||'내 계정';email.title=email.textContent;controls.prepend(email);
   const changePassword=document.createElement('button');changePassword.type='button';changePassword.textContent='비밀번호 변경';changePassword.className='action-button';changePassword.onclick=()=>{if(!activeId||loadingScripts)return;closePasswordDialog?.();const epoch=generation;closePasswordDialog=passwordChangeDialog(client,onToast,()=>!!activeId&&epoch===generation);};controls.prepend(changePassword);
   

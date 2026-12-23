@@ -683,31 +683,67 @@ function practice(motion='same',pressed=false){const oldBar=$('.study .progress 
  if(action.advance)move(1)
  });
  const toggle=()=>{reveal=!reveal;practice('same',true)};$('#reveal').onclick=toggle;
- $('#audio').onclick=e=>{truth&&solo==='ko'?speak(cur.ko,'ko-KR',e.currentTarget):speak(cur.en,'en-US',e.currentTarget)};if($('#audio-ko'))$('#audio-ko').onclick=e=>speak(cur.ko,'ko-KR',e.currentTarget);
+ // A paragraph plays its sentence clips one by one, so saved sentence audio is reused.
+ const listen=(lang,button)=>{const block=mode==='paragraph'?unitBlock(cur):null;speak(cur[lang],lang==='ko'?'ko-KR':'en-US',button,block===null?undefined:unitsFor(doc(),curMode(),'','sentence',block).map(v=>v[lang]))};
+ $('#audio').onclick=e=>listen(truth?solo:'en',e.currentTarget);if($('#audio-ko'))$('#audio-ko').onclick=e=>listen('ko',e.currentTarget);
  practiceKeyHandler=e=>{if(e.defaultPrevented||e.repeat||e.altKey||e.ctrlKey||e.metaKey||e.target.closest('input,textarea,select,[contenteditable]')||([' ','Enter'].includes(e.key)&&e.target.closest('button,a,[role="button"]'))||document.querySelector('dialog[open]'))return;if([' ','Enter','ArrowLeft','ArrowRight'].includes(e.key)){e.preventDefault();if(e.key==='ArrowLeft')move(-1);else if(e.key==='ArrowRight')move(1);else toggle()}};
  document.addEventListener('keydown',practiceKeyHandler);
  if(!flat){const present=new Set(practiceUnits(null).map(unitBlock));paragraphBar(paragraphItems(doc(),truth?solo:'ko').filter(v=>present.has(v.i)),unitBlock(cur),b=>{stop();reveal=false;hint=false;if(practiceScope!==null){practiceScope=b;idx=0}else idx=Math.max(0,units().findIndex(v=>unitBlock(v)===b));render()})}}
 // 듣기: 클라우드 로그인 + 동의한 계정은 AI 음성, 나머지와 실패 시는 기기 안 음성. 동의 전에는 아무것도 보내지 않는다.
 let aiVoice=null,voiceKit=null,listenChoice=null,listenSeq=0,listenButton=null,aiPausedUntil=0,aiFailureShown=false,speechUnlocked=false;
 import('./voice.mjs').then(m=>voiceKit=m,()=>{});
-const listenKey=()=>'spirit-listen:'+store.userId;
+const listenKey=()=>'spirit-listen-v2:'+store.userId;
 const listenMode=()=>{if(!listenChoice)try{listenChoice=localStorage.getItem(listenKey())}catch{}return ['ai','device'].includes(listenChoice)?listenChoice:null};
 function setListenMode(v){listenChoice=v;aiPausedUntil=0;try{localStorage.setItem(listenKey(),v)}catch{}drawListenMode()}
-function drawListenMode(){const label=aiVoice&&listenMode()==='ai'?'AI 음성':'기기 음성';$('#listen-row').hidden=!aiVoice;$('#listen-mode').textContent=label;$('#listen-mode').setAttribute('aria-label','듣기 음성 바꾸기, 현재 '+label)}
+function drawListenMode(){const label=aiVoice&&listenMode()==='ai'?'AI 음성':'기기 음성';$('#listen-row').hidden=$('#listen-make').hidden=!aiVoice;$('#listen-mode').textContent=label;$('#listen-mode').setAttribute('aria-label','듣기 음성 바꾸기, 현재 '+label)}
 $('#listen-mode').onclick=()=>{stopListening();if(listenMode()==='ai')setListenMode('device');else listenDialog()};
-function listenDialog(after){const choose=v=>{setListenMode(v);$('#storage-dialog').close();after?.()};storageDialog('AI 음성으로 듣기','듣기를 누른 문장을 Google로 보내 음성을 만들어요. Google은 보낸 문장을 기록하지 않는다고 안내해요. 만든 음성은 로그아웃할 때까지 이 기기에 보관해요.',[{label:'AI 음성 사용',primary:true,action:()=>choose('ai')},{label:'기기 음성 사용',action:()=>choose('device')}]);$('#storage-status').textContent=''}
+function listenDialog(after){const choose=v=>{setListenMode(v);$('#storage-dialog').close();after?.()};storageDialog('AI 음성으로 듣기','듣기를 누른 문장을 Google로 보내 음성을 만들어요. Google은 보낸 문장을 기록하지 않는다고 안내해요. 만든 음성은 이 계정의 비공개 저장 공간과 이 기기에 보관해요. 로그아웃하면 이 기기에 있는 음성만 지워요.',[{label:'AI 음성 사용',primary:true,action:()=>choose('ai')},{label:'기기 음성 사용',action:()=>choose('device')}]);$('#storage-status').textContent=''}
 function listenIdle(){listenButton?.removeAttribute('aria-busy');listenButton=null}
 function stopListening(){listenSeq++;aiVoice?.stop();if('speechSynthesis'in window)speechSynthesis.cancel();listenIdle()}
-function speak(t,lang='en-US',button=null){
+function speak(t,lang='en-US',button=null,parts=[t]){
  t=String(t||'').trim();if(!t)return toast(`${lang==='ko-KR'?'한국어':'영어'} 원고를 먼저 입력해 주세요.`);
- stopListening();if(aiVoice&&!listenMode())return listenDialog(()=>speak(t,lang,button));
+ stopListening();if(aiVoice&&!listenMode())return listenDialog(()=>speak(t,lang,button,parts));
  if(!aiVoice||listenMode()==='device'||Date.now()<aiPausedUntil)return speakDevice(t,lang);
  // iOS only allows speech first started inside a tap: an empty utterance now lets the later fallback speak.
  if(!speechUnlocked&&'speechSynthesis'in window){speechUnlocked=true;speechSynthesis.speak(new SpeechSynthesisUtterance(''))}
- const seq=listenSeq;listenButton=button;button?.setAttribute('aria-busy','true');
- aiVoice.play(t,lang.slice(0,2)).then(()=>{if(seq===listenSeq)listenIdle()},()=>{if(seq!==listenSeq)return;listenIdle();
+ const seq=listenSeq,idle=()=>{if(seq===listenSeq)listenIdle()};listenButton=button;button?.setAttribute('aria-busy','true');
+ parts=parts.map(v=>String(v||'').trim()).filter(Boolean);if(!parts.length)parts=[t];
+ aiVoice.play(parts,lang.slice(0,2),idle).then(idle,e=>{if(seq!==listenSeq)return;listenIdle();
   aiPausedUntil=Date.now()+60000; // skip AI for a minute so the next taps answer at once
-  if(!aiFailureShown){aiFailureShown=true;toast('AI 음성을 쓸 수 없어 기기 음성으로 읽어요.')}speakDevice(t,lang)});
+  if(!aiFailureShown){aiFailureShown=true;toast('AI 음성을 쓸 수 없어 기기 음성으로 읽어요.')}speakDevice(e?.rest?.join(' ')||t,lang)});
+}
+// 음성 만들기: 연습의 듣기와 같은 문장을 복사본에서 모은다. 대본·저장·동기화는 건드리지 않는다.
+function chapterSentences(c,ch){
+ const d=data.documents[c.id+'/'+ch.id],m=modeOf(c,ch);if(!d)return [];
+ const copy=seedFromSource(structuredClone(d),m);if(copy.source?.blocks)seedParagraphs(copy); // same preparation as opening the chapter
+ if(m!=='bilingual')copy.paragraphDrafts=copy.paragraphDrafts?.filter(p=>Array.isArray(p.sentencePairs));
+ return unitsFor(copy,m,'','sentence',null).flatMap(u=>(m==='bilingual'?['ko','en']:[m]).map(lang=>({lang,text:String(u[lang]||'').trim()}))).filter(v=>v.text);
+}
+let makeSeq=0;
+const MAKE_ERRORS={quota:'이번 달에 만들 수 있는 글자 수를 다 썼어요. 다음 달에 이어서 만들 수 있어요.',auth:'로그인을 확인하지 못했어요. 다시 로그인한 뒤 이어서 만들어 주세요.',setup:'음성 만들기 준비가 끝나지 않았어요. 서버 설정을 확인해 주세요.',network:'서버에 연결하지 못했어요. 네트워크를 확인하고 이어서 만들어 주세요.',google:'음성을 만드는 서비스가 응답하지 않아요. 잠시 후 이어서 만들어 주세요.',busy:'이전 작업을 멈추는 중이에요. 잠시 후 다시 눌러 주세요.'};
+const makeError=code=>MAKE_ERRORS[code]||MAKE_ERRORS.network;
+function makeDialog(text,actions=[]){storageDialog('음성 만들기',text,actions);$('#storage-status').textContent=''}
+$('#storage-dialog').addEventListener('close',()=>{makeSeq++;aiVoice?.cancelCreate()});
+$('#listen-make').onclick=()=>{
+ const all=data.collections.flatMap(c=>c.chapters.map(ch=>[c,ch])),here=homeView||libraryView||defaultOpen?null:all.find(([c,ch])=>c.id===colId&&ch.id===chId);
+ makeDialog('어느 대본의 문장을 음성으로 만들까요?',[...(here?[{label:'이 장',primary:true,action:()=>planAudio([here])}]:[]),{label:'모든 발표',primary:!here,action:()=>planAudio(all)}]);
+};
+async function planAudio(chapters){
+ const voice=aiVoice,seq=++makeSeq;makeDialog('저장된 음성을 확인하고 있어요.');
+ let plan;try{plan=await voice.plan(chapters.flatMap(v=>chapterSentences(...v)))}catch(e){if(seq===makeSeq)makeDialog(makeError(e.code));return}
+ if(seq!==makeSeq)return;
+ const saved=`이미 저장된 문장 ${plan.saved}개`,chars=plan.todo.reduce((n,v)=>n+[...v.text].length,0);
+ if(!plan.todo.length)return makeDialog(plan.saved?'모든 문장의 음성을 저장해 두었어요.\n'+saved:'음성으로 만들 문장이 없어요.');
+ makeDialog(`새로 만들 문장 ${plan.todo.length}개 · 약 ${chars.toLocaleString('ko-KR')}자\n${saved}\n\n만들기를 누르면 새로 만들 문장을 모두 Google로 보내 음성을 만들고, 이 계정의 비공개 저장 공간에 보관해요. 듣기도 AI 음성으로 바뀌어요.`,[{label:'만들기',primary:true,action:()=>makeAudio(voice,plan.todo,chapters)},{label:'취소',action:()=>$('#storage-dialog').close()}]);
+}
+async function makeAudio(voice,todo,chapters){
+ const seq=++makeSeq,warn=e=>{e.preventDefault();e.returnValue=''},draw=n=>{if(seq===makeSeq)$('#storage-status').textContent=`${n} / ${todo.length} 저장`};
+ setListenMode('ai');makeDialog('음성을 만들고 있어요. 이 창을 닫으면 멈추고, 다음에 이어서 만들 수 있어요.',[{label:'멈춤',action:()=>voice.cancelCreate()}]);draw(0);
+ addEventListener('beforeunload',warn);let r;try{r=await voice.create(todo,draw)}catch(e){r={saved:0,tooLong:0,failed:0,error:e.code}}finally{removeEventListener('beforeunload',warn)}
+ if(voice!==aiVoice)return; // logged out
+ const text=[r.error&&makeError(r.error),r.stopped&&'음성 만들기를 멈췄어요.',`${todo.length}개 중 ${r.saved}개를 저장했어요.`,r.tooLong&&`너무 긴 문장 ${r.tooLong}개는 건너뛰었어요. 문장을 나누면 만들 수 있어요.`,r.failed&&`${r.failed}개는 만들지 못했어요.`].filter(Boolean).join('\n');
+ if(seq!==makeSeq)return toast(text);
+ makeDialog(text,r.error||r.stopped||r.failed?[{label:'이어서 만들기',primary:true,action:()=>planAudio(chapters)}]:[]);
 }
 function speakDevice(t,lang){
  if(!('speechSynthesis'in window))return toast('이 브라우저는 음성 재생을 지원하지 않습니다.');

@@ -1381,4 +1381,6 @@ body{overflow-wrap:break-word}
 .study .card .listen-ko{display:inline-flex;align-items:center;justify-content:center;flex:none;width:44px;height:44px;margin:-13px 0 -13px auto;padding:0;border-radius:50%}
 .reading-prefs .listen-row{grid-template-columns:1fr auto}
 .reading-prefs .listen-row button{width:auto;padding:0 14px;font-size:13px}
+#listen-make{min-height:36px;padding:0 14px;font-size:13px}
+#storage-description{white-space:pre-line}
 button[aria-busy="true"]{opacity:.55;cursor:progress}
