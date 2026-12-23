@@ -39,7 +39,7 @@ function setup({tts=mp3,upload,read,cache,files=new Map(),getToken=async()=>'use
     if(kind==='read')return read?read():files.has(name)?mp3():json({statusCode:'404',error:'not_found'},400);
     if(upload)return upload(name);if(files.has(name))return json({statusCode:'409',error:'Duplicate'},400);files.set(name,init.body);return json({Key:name});
   };
-  const voice=createCloudVoice({userId:'u1',url:'https://db.test',apikey:'pub',getToken,cache:cache||createAudioCache({indexedDB:idb,userId:'u1'}),createAudio:()=>audio,fetch,pace:0,urls:{createObjectURL(){const u='blob:'+ ++n;live.add(u);return u;},revokeObjectURL:u=>live.delete(u)}});
+  const voice=createCloudVoice({userId:'u1',url:'https://db.test',apikey:'pub',getToken,cache:cache||createAudioCache({indexedDB:idb,userId:'u1'}),createAudio:()=>audio,fetch,pace:0,retryWait:0,urls:{createObjectURL(){const u='blob:'+ ++n;live.add(u);return u;},revokeObjectURL:u=>live.delete(u)}});
   return {voice,audio,requests,idb,live,files,kinds:()=>requests.map(r=>r.kind),count:k=>requests.filter(r=>r.kind===k).length};
 }
 const items=(...texts)=>texts.map(text=>({text,lang:'en'}));
@@ -101,9 +101,13 @@ test('bulk: a failed upload is not counted and is retried later without new quot
   const dup=setup();dup.files.set(`u1/${todo[0].name}`,1);assert.equal((await dup.voice.create([todo[0]])).saved,1,'already exists counts as saved');
 });
 
-test('bulk: stops at once on quota, auth, setup and network errors; one retry on 502',async()=>{
-  for(const [tts,code] of [[()=>json({code:'quota'},429),'quota'],[()=>json({code:'denied'},403),'auth'],[()=>json({code:'setup'},503),'setup'],[()=>json({code:'NOT_FOUND'},404),'setup'],[()=>{throw TypeError('down')},'network'],[()=>json({code:'unavailable'},503),'network']]){
+test('bulk: stops at once on quota, auth and setup errors; rides out short outages; one retry on 502',async()=>{
+  for(const [tts,code] of [[()=>json({code:'quota'},429),'quota'],[()=>json({code:'auth'},401),'auth'],[()=>json({code:'denied'},403),'auth'],[()=>json({code:'setup'},503),'setup'],[()=>json({code:'NOT_FOUND'},404),'setup']]){
     let n=0;const s=setup({tts:v=>++n===2?tts():mp3()}),r=await s.voice.create((await s.voice.plan(items('a','b','c'))).todo);assert.deepEqual([r.saved,r.error],[1,code]);assert.equal(n,2);}
+  for(const tts of [()=>{throw TypeError('down')},()=>json({code:'unavailable'},503),()=>json({code:'auth'},403)]){
+    let n=0;const s=setup({tts:v=>[2,3,4].includes(++n)?tts():mp3()}),r=await s.voice.create((await s.voice.plan(items('a','b','c'))).todo);assert.deepEqual([r.saved,r.error],[3,null]);
+    let m=0;const d=setup({tts:v=>++m>1?tts():mp3()}),o=await d.voice.create((await d.voice.plan(items('a','b','c'))).todo);assert.deepEqual([o.saved,o.error],[1,'network']);assert.equal(m,5);}
+  let up=0;const files=new Map(),u=setup({files,upload:name=>++up<3?json({},503):(files.set(name,1),json({}))});assert.equal((await u.voice.create((await u.voice.plan(items('a'))).todo)).saved,1);assert.equal(u.count('tts'),1,'an upload retry uses no quota');
   let n=0;const once=setup({tts:()=>++n===1?json({code:'google'},502):mp3()});assert.equal((await once.voice.create((await once.voice.plan(items('a'))).todo)).saved,1);assert.equal(n,2);
   const bad=setup({tts:({text})=>text==='b'?json({code:'google'},502):mp3()}),r=await bad.voice.create((await bad.voice.plan(items('a','b','c'))).todo);assert.deepEqual([r.saved,r.failed,r.error],[2,1,null]);assert.equal(bad.count('tts'),4);
   const out=setup({tts:()=>json({code:'google'},502)}),o=await out.voice.create((await out.voice.plan(items('a','b','c','d'))).todo);assert.deepEqual([o.saved,o.failed,o.error],[0,3,'google']);assert.equal(out.count('tts'),6);

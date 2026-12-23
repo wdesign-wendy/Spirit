@@ -32,7 +32,7 @@ const BUCKET='spirit-audio',MAX_BYTES=4500; // same limit as the Edge Function
 
 // Lookup order: this device, the account's private storage, then the Edge Function (the only step that uses quota).
 // ponytail: audio of edited or deleted sentences stays in storage; add a cleanup (list minus current sentences) if it grows.
-export function createCloudVoice({userId,url,apikey,getToken,cache,fetch=(...a)=>globalThis.fetch(...a),createAudio=()=>new Audio(),urls=URL,timeout=25000,pace=350}){
+export function createCloudVoice({userId,url,apikey,getToken,cache,fetch=(...a)=>globalThis.fetch(...a),createAudio=()=>new Audio(),urls=URL,timeout=25000,pace=350,retryWait=2000}){
  let audio=null,silent='',blobUrl='',request=0,aborter=null,job=null,nextAt=0,closed=false;
  const life=new AbortController(); // ends with the session
  function stop(){request++;aborter?.abort();aborter=null;if(audio){audio.onended=audio.onerror=null;audio.pause();}if(blobUrl){urls.revokeObjectURL(blobUrl);blobUrl='';}}
@@ -51,7 +51,8 @@ export function createCloudVoice({userId,url,apikey,getToken,cache,fetch=(...a)=
  async function generate(text,lang,signal){
   const {ok,status,data,body}=await post('/functions/v1/spirit-tts',{text,lang},signal),code=body?.code;
   if(ok&&!body&&data.byteLength)return data;
-  throw fail(code==='quota'?'quota':status===401||status===403?'auth':status===413?'too_long':code==='google'?'google':status===429||code==='unavailable'||(status>=500&&!['setup','google_auth'].includes(code))?'network':'setup');
+  // 403 'auth' = the function could not finish its membership check (timeout), not a refusal; refusals are 401 or 403 'denied'.
+  throw fail(code==='quota'?'quota':status===403&&code==='auth'?'network':status===401||status===403?'auth':status===413?'too_long':code==='google'?'google':status===429||code==='unavailable'||(status>=500&&!['setup','google_auth'].includes(code))?'network':'setup');
  }
  // Storage may answer HTTP 400 with the real status in the body.
  const storageStatus=r=>Number(r.body?.statusCode)||r.status;
@@ -102,14 +103,16 @@ export function createCloudVoice({userId,url,apikey,getToken,cache,fetch=(...a)=
    if(closed||job)throw fail(closed?'auth':'busy');
    const {signal}=job=new AbortController(),out={saved:0,tooLong:0,failed:0,stopped:false,error:null};let inRow=0;
    const paced=async(text,lang)=>{const wait=nextAt-Date.now();if(wait>0)await until(signal,new Promise(r=>setTimeout(r,wait)));nextAt=Date.now()+pace;return generate(text,lang,signal);}; // Google allows 200 requests a minute
+   // Short outages are normal in a run of minutes: three more tries (2, 4, 8 seconds apart) before giving up.
+   const patient=async work=>{for(let n=0;;n++)try{return await work();}catch(e){if(e.code!=='network'||n>2)throw e;await until(signal,new Promise(r=>setTimeout(r,retryWait*2**n)));}};
    try{
     for(const {text,lang,key,name} of todo){
      if(signal.aborted)throw fail('aborted');
      if(new TextEncoder().encode(text).length>MAX_BYTES){out.tooLong++;continue;}
      try{
       let data=await until(signal,cache.get(key).catch(()=>null)); // left over from an upload that failed: no new quota
-      if(!data){data=await paced(text,lang).catch(e=>{if(e.code!=='google')throw e;return paced(text,lang);});void cache.put(key,data).catch(()=>{});}
-      await upload(name,data,signal);inRow=0;out.saved++;onProgress(out.saved);
+      if(!data){data=await patient(()=>paced(text,lang)).catch(e=>{if(e.code!=='google')throw e;return patient(()=>paced(text,lang));});void cache.put(key,data).catch(()=>{});}
+      await patient(()=>upload(name,data,signal));inRow=0;out.saved++;onProgress(out.saved);
      }catch(e){if(e.code==='too_long'){out.tooLong++;continue;}if(e.code!=='google')throw e;out.failed++;if(++inRow>=3)throw e;} // one bad sentence is skipped, three in a row is an outage
     }
    }catch(e){if(signal.aborted)out.stopped=true;else out.error=e.code||'network';}finally{job=null;}
