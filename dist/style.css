@@ -177,13 +177,14 @@ body[data-view="practice"] .brand>svg,body[data-view="rehearse"] .brand>svg{fill
 body[data-view="practice"] h1,body[data-view="rehearse"] h1,body[data-view="practice"] .card .eng,body[data-view="rehearse"] .rehearsal,body[data-view="rehearse"] .timer{color:var(--stage-text)}
 body[data-view="practice"] :is(#breadcrumb,#stageLabel,.navlabel,.hint,.label,.conceal,.card .korean,.tabs button),body[data-view="rehearse"] :is(#breadcrumb,#stageLabel,.navlabel,.hint,.label,.tabs button){color:var(--stage-dim)}
 body[data-view="practice"] .tabs button.active,body[data-view="rehearse"] .tabs button.active{color:var(--stage-text);border-color:var(--stage-text)}
-body[data-view="practice"] :is(button,.action-button),body[data-view="rehearse"] :is(button,.action-button){background:var(--stage-raised);border-color:transparent;color:var(--stage-text)}
-body[data-view="practice"] :is(button,.action-button):not(:disabled):hover,body[data-view="rehearse"] :is(button,.action-button):not(:disabled):hover{background:var(--stage-hover);color:var(--stage-text)}
-body[data-view="practice"] :is(button,.action-button):not(:disabled):active,body[data-view="rehearse"] :is(button,.action-button):not(:disabled):active{background:var(--stage-pressed)}
+/* Dialogs stay light on the dark stage, so stage button colors skip them (:where keeps specificity unchanged). */
+body[data-view="practice"] :is(button,.action-button):not(:where(dialog *)),body[data-view="rehearse"] :is(button,.action-button):not(:where(dialog *)){background:var(--stage-raised);border-color:transparent;color:var(--stage-text)}
+body[data-view="practice"] :is(button,.action-button):not(:disabled,:where(dialog *)):hover,body[data-view="rehearse"] :is(button,.action-button):not(:disabled,:where(dialog *)):hover{background:var(--stage-hover);color:var(--stage-text)}
+body[data-view="practice"] :is(button,.action-button):not(:disabled,:where(dialog *)):active,body[data-view="rehearse"] :is(button,.action-button):not(:disabled,:where(dialog *)):active{background:var(--stage-pressed)}
 body[data-view="practice"] :is(.stage,.tabs button,.text-action),body[data-view="rehearse"] :is(.stage,.tabs button,.text-action){background:transparent}
-body[data-view="practice"] .primary,body[data-view="rehearse"] .primary,body[data-view="practice"] .stage.active,body[data-view="rehearse"] .stage.active,body[data-view="practice"] .seg button.active,body[data-view="rehearse"] .seg button.active{background:var(--gold-soft);border-color:var(--gold-soft);color:var(--primary)}
-body[data-view="practice"] .primary:not(:disabled):hover,body[data-view="rehearse"] .primary:not(:disabled):hover{background:#ead9bc;color:var(--primary)}
-body[data-view="practice"] .primary:not(:disabled):active,body[data-view="rehearse"] .primary:not(:disabled):active{background:#dfcaa6}
+body[data-view="practice"] .primary:not(:where(dialog *)),body[data-view="rehearse"] .primary:not(:where(dialog *)),body[data-view="practice"] .stage.active,body[data-view="rehearse"] .stage.active,body[data-view="practice"] .seg button.active,body[data-view="rehearse"] .seg button.active{background:var(--gold-soft);border-color:var(--gold-soft);color:var(--primary)}
+body[data-view="practice"] .primary:not(:disabled,:where(dialog *)):hover,body[data-view="rehearse"] .primary:not(:disabled,:where(dialog *)):hover{background:#ead9bc;color:var(--primary)}
+body[data-view="practice"] .primary:not(:disabled,:where(dialog *)):active,body[data-view="rehearse"] .primary:not(:disabled,:where(dialog *)):active{background:#dfcaa6}
 body[data-view="practice"] .seg,body[data-view="rehearse"] .seg{background:var(--stage-raised);border-radius:999px;padding:4px}
 body[data-view="practice"] .seg button:not(.active),body[data-view="rehearse"] .seg button:not(.active):not(.primary){background:transparent;color:var(--stage-dim)}
 body[data-view="practice"] .progress{background:var(--stage-raised)}
@@ -1311,3 +1312,67 @@ body{overflow-wrap:break-word}
 
 /* Cloud autosync (2026-12-18): one "지금 저장" button, language-only saves hidden */
 .cloud-sync .save-action{display:none!important}
+
+/* 모바일 여백·버튼 정리 (2026-12-23): 좌우 20px, 주요 버튼 48px·보조 40px, 뒤로 버튼 같은 자리 */
+@media(max-width:700px){
+ /* 화면 위쪽: 제목과 겹치는 경로 글씨 숨김, 뒤로 버튼은 로고 아래 12px */
+ #breadcrumb{display:none}
+ body:is([data-view="edit"],[data-view="library"]) main>header{height:0}
+ body:is([data-view="edit"],[data-view="library"]) .workspace{padding-top:12px}
+ .chapterbar>#back-list{margin-bottom:12px}
+ body[data-view="edit"] #chapterTitle{font-size:24px}
+ .chapterbar>#chapter-manage{position:absolute;top:0;right:0;bottom:auto;margin:0}
+ .manage-menu>summary{min-height:40px}
+ .manage-menu .sentence-menu-panel{left:auto;right:0}
+ body[data-view="review"] .review-back{margin-bottom:12px;gap:10px}
+ .review-back>.ui-icon{box-sizing:border-box;flex:0 0 40px;width:40px;height:40px;padding:10px;border-radius:50%;background:var(--selected)}
+ .review-eyebrow{margin-top:0}
+ .mobile-global-menu-panel{right:11px}
+ .mobile-global-menu-panel .account-controls:has(>a.action-button){padding:0}
+ .mobile-global-menu-panel .account-controls>a.action-button{width:100%}
+
+ /* 홈·장 목록 */
+ .home:not(.is-first) .home-head h1{font-size:28px}
+ .hero-actions button:not(.text-action),.continue-actions button,.review-card .primary{min-height:48px;font-size:14px;font-weight:600}
+ .continue-actions button{flex:1}
+ .stage-progress .progress{max-width:none}
+ .chapter-list>.chapter-item:has(>.chapter-state){display:grid;grid-template-columns:36px minmax(0,1fr) 8px;gap:6px 14px;align-items:center;padding:14px}
+ .chapter-list>.chapter-item:has(>.chapter-state)>:is(.chapter-number,.chapter-arrow){grid-row:1/span 2}
+ .chapter-list>.chapter-item:has(>.chapter-state)>.chapter-arrow{grid-column:3}
+ .chapter-list>.chapter-item:has(>.chapter-state)>.chapter-state{grid-column:2;grid-row:2;justify-self:start;padding:2px 8px}
+
+ /* 대본: 별표는 '문장 n' 줄에, 입력칸은 카드 끝까지 */
+ .draft-heading-tools .pnav-list,.draft-heading-tools .pedit-open{height:40px;min-height:40px}
+ .draft-heading-tools{gap:6px}
+ .outline-card:not(.is-editing) .outline-row>.star-toggle{translate:11px}
+ .outline-card.is-editing .outline-row:has(>.star-toggle){display:block;position:relative}
+ .outline-card.is-editing .outline-row>.star-toggle{position:absolute;top:10px;right:3px;margin:0}
+ .outline-row.is-selected:has(>.star-toggle) .outline-edit>.sentence-tools{flex-basis:100%;margin-right:0}
+ .outline-card.is-editing .outline-row.is-selected textarea{background:var(--manuscript)}
+ .outline-card.is-editing .outline-edit textarea{border-width:0}
+ .outline-card .sentence-tools{flex-wrap:nowrap;gap:0}
+ .outline-card .sentence-tools button{flex:1 1 0;flex-direction:column;justify-content:center;gap:4px;min-width:0;min-height:52px;padding:0;border-radius:12px;font-size:12px}
+ .language-card-footer :is(#copy-korean-request,#paste-english-request){min-height:40px;border-radius:999px}
+ #content>.compose-field>:is(input,textarea){margin-top:8px}
+ .practice-footer-actions :is(#practice-all,#practice-block){min-height:48px;font-size:14px}
+
+ /* 암기·리허설: 뒤로 버튼을 설정과 같은 줄로 올려 평가 버튼이 첫 화면에 들어오게 */
+ body:is([data-view="practice"],[data-view="rehearse"]):not(.voice-focus) .workspace{padding-top:0}
+ #content>button:has(+.study){margin-bottom:12px}
+ body:is([data-view="practice"],[data-view="rehearse"]) main>header{height:62px}
+ body:is([data-view="practice"],[data-view="rehearse"]) .chapterbar{margin-top:-51px;margin-bottom:4px}
+ body:is([data-view="practice"],[data-view="rehearse"]) :is(.study,.practicebar) .hint{font-size:13px}
+ body[data-view="practice"] .practicebar{margin-bottom:0;gap:12px}
+ body[data-view="practice"] .study .progress{margin-top:8px}
+ body:is([data-view="practice"],[data-view="rehearse"]) .header-actions{top:9px}
+ body:is([data-view="practice"],[data-view="rehearse"]) .mobile-global-menu-panel .reading-prefs>summary{background:transparent;color:var(--ink)}
+ body[data-view="practice"] .study .card{padding:20px 0 8px}
+ body[data-view="practice"] .study .card>.actions{margin-top:16px}
+ body[data-view="practice"] .study .review-actions{margin-top:12px}
+ body[data-view="practice"] .study .actions button,.voice-entry #voice-open,.rehearsal-nav button{min-height:48px;font-size:14px}
+ .practicebar .seg button{font-size:14px;padding-inline:8px}
+ .rehearsal-nav button{flex:1}
+
+ /* 하단 바 두 개 폭을 본문에 맞춤 */
+ #paragraph-bar,.mobile-nav{left:20px;right:20px}
+}
