@@ -80,7 +80,7 @@ test('generation failure rejects; cache, storage read or upload trouble does not
 
 test('a paragraph plays its sentences in order, stops midway, and reports what is left on failure',async()=>{
   const s=setup();let started=0;assert.equal(await s.voice.play(['a','b','c'],'en',()=>started++),true);
-  assert.deepEqual(s.requests.filter(r=>r.kind==='tts').map(r=>JSON.parse(r.body).text),['a','b','c']);assert.equal(started,1);assert.equal(s.audio.plays.length,4);
+  assert.deepEqual(s.requests.filter(r=>r.kind==='tts').map(r=>JSON.parse(r.body).text),['a','b','c']);assert.equal(started,3);assert.equal(s.audio.plays.length,4);
   const h=setup();h.audio.hold=true;const p=h.voice.play(['a','b','c'],'en');await tick();assert.equal(h.audio.plays.length,2);h.voice.stop();
   assert.equal(await p,false);await tick();assert.equal(h.audio.plays.length,2);assert.equal(h.audio.paused,true);assert.equal(h.count('tts'),2,'only one sentence is fetched ahead');
   const f=setup({tts:({text})=>text==='b'?json({code:'google'},502):mp3()});
@@ -143,7 +143,7 @@ function app({stored=null,play=async()=>true,cloud=true,voices=[v('Samantha','en
   const code=fs.readFileSync(new URL('./dist/app.js',import.meta.url),'utf8'),els={},sent=[],spoken=[],toasts=[],dialogs=[],saved=new Map(stored?[['spirit-listen-v2:u1',stored]]:[]);
   class SpeechSynthesisUtterance{constructor(text){this.text=text;}}
   const speechSynthesis={cancel(){},speak:u=>{if(u.text)spoken.push(u);},getVoices:()=>voices};
-  const ctx=vm.createContext({window:{speechSynthesis},speechSynthesis,SpeechSynthesisUtterance,setTimeout,clearTimeout,Date,store:{userId:'u1'},localStorage:{getItem:k=>saved.get(k)??null,setItem:(k,x)=>saved.set(k,x)},$:s=>els[s]||={setAttribute(){},close(){},addEventListener(){}},toast:t=>toasts.push(t),storageDialog:(title,text,actions)=>dialogs.push({title,text,actions}),pickVoice,play:(t,l)=>{sent.push([[...t],l]);return play();}});
+  const ctx=vm.createContext({window:{speechSynthesis},speechSynthesis,SpeechSynthesisUtterance,setTimeout,clearTimeout,Date,store:{userId:'u1'},localStorage:{getItem:k=>saved.get(k)??null,setItem:(k,x)=>saved.set(k,x)},$:s=>els[s]||={setAttribute(){},close(){},addEventListener(){}},toast:t=>toasts.push(t),storageDialog:(title,text,actions)=>dialogs.push({title,text,actions}),pickVoice,$$:()=>[],document:{addEventListener(){}},play:(t,l)=>{sent.push([[...t],l]);return play();}});
   const part=code.slice(code.indexOf('let aiVoice=null'),code.indexOf('function rehearse(){')).replace(/^import\(.*$/m,'voiceKit={pickVoice};');
   vm.runInContext(part+(cloud?';aiVoice={play,stop(){}};':''),ctx);
   return {speak:ctx.speak,sent,spoken,toasts,dialogs,saved,els};
@@ -203,4 +203,48 @@ test('bulk dialog: counts first, creates only after 만들기, closing stops it,
   press('만들기');assert.equal(created,1);assert.equal(mode,'ai');assert.equal(els['#storage-status'].textContent,'1 / 2 저장');assert.ok(warn.has('beforeunload'));
   close();await tick();assert.match(toasts[0],/멈췄어요.\n2개 중 1개를 저장했어요/);assert.equal(warn.size,0);
   els['#listen-make'].onclick();press('모든 발표');await tick();press('만들기');const shown=dialogs.length;ctx.aiVoice=null;finish({saved:0,error:'auth'});await tick();assert.equal(dialogs.length,shown);assert.equal(toasts.length,1);
+});
+
+test('play reports every clip as it starts',async()=>{
+  const s=setup(),seen=[];await s.voice.play(['a','b','c'],'en',i=>seen.push([i,s.audio.plays.length]));assert.deepEqual(seen,[[0,2],[1,3],[2,4]]);
+});
+
+// 대본 전체 듣기 with a small fake screen: edit() draws the rows of selectedBlock, like the app.
+function reader({mode='ai',play}={}){
+  const code=fs.readFileSync(new URL('./dist/app.js',import.meta.url),'utf8'),toasts=[],spoken=[],log=[];let rows=[],stopped=0;
+  const el=dataset=>({dataset,cls:new Set(),attrs:{},label:{textContent:''},setAttribute(k,x){this.attrs[k]=x},removeAttribute(k){delete this.attrs[k]},querySelector(){return this.label},scrollIntoView(){log.push('scroll '+dataset.row)},focus(){log.push('focus '+dataset.lang)},matches:()=>true,classList:{toggle(){}}});
+  const row=(id,ko,en,x={})=>({id,ko,en,...x}),doc={source:{blocks:[{type:'p',section:1},{type:'p',section:1},{type:'heading',section:2},{type:'p',section:2}]},paragraphDrafts:[
+    {sentencePairs:[row('z','앞','Before')]},{sentencePairs:[row('a',' 가 ','A'),row('b','','B'),row('q','큐','Cue',{cue:true})]},{sentencePairs:[row('h','제목','Title')]},{sentencePairs:[row('c','다','C'),row('d','라','D')]}]};
+  const buttons=()=>rows.filter(e=>e.button);
+  class SpeechSynthesisUtterance{constructor(text){this.text=text;}}
+  const speechSynthesis={cancel(){},speak:u=>{if(u.text)spoken.push(u)},getVoices:()=>[v('Samantha','en-US'),v('유나','ko-KR')]};
+  const ctx=vm.createContext({window:{speechSynthesis,matchMedia:()=>({matches:true})},speechSynthesis,SpeechSynthesisUtterance,setTimeout,clearTimeout,Date,store:{userId:'u1'},localStorage:{getItem:()=>mode,setItem(){}},document:{addEventListener(k,f){ctx.focusin=f},get activeElement(){return ctx.active}},
+    $:s=>s==='.outline-row.is-playing'?rows.find(e=>e.cls.has('is-playing')):s.startsWith('.listen-all')?buttons().find(e=>s.includes(`"${e.dataset.lang}"`)):{setAttribute(){},close(){},addEventListener(){}},
+    $$:s=>s==='.listen-all'?buttons():rows.filter(e=>!e.button),toast:t=>toasts.push(t),storageDialog(){},pickVoice,doc:()=>doc,chapterBlocks:d=>d.source.blocks,seedSentencePairs(){},enhanceControls(){},selectedBlock:1,selectedSection:1,
+    edit(){log.push('edit '+ctx.selectedBlock);rows=['ko','en'].flatMap(lang=>[Object.assign(el({lang}),{button:true}),...doc.paragraphDrafts[ctx.selectedBlock].sentencePairs.map(r=>{const e=el({lang,row:r.id});e.classList.toggle=(c,on)=>on?e.cls.add(c):e.cls.delete(c);return e})])}});
+  vm.runInContext(code.slice(code.indexOf('let aiVoice=null'),code.indexOf('function rehearse(){')).replace(/^import\(.*$/m,'voiceKit={pickVoice};')+';aiVoice={play:(...a)=>globalThis.playAi(...a),stop(){globalThis.stopped()}};globalThis.flow=()=>listenFlow;',Object.assign(ctx,{playAi:play,stopped:()=>stopped++}));
+  ctx.edit();log.length=0;
+  return {ctx,log,toasts,spoken,doc,press:lang=>ctx.listenAll(lang,ctx.$(`.listen-all[data-lang="${lang}"]`)),playing:()=>rows.filter(e=>e.cls.has('is-playing')).map(e=>e.dataset.lang+e.dataset.row).join(),button:lang=>{const b=buttons().find(e=>e.dataset.lang===lang);return [b.label.textContent,b.attrs['aria-pressed'],b.attrs['aria-label']].join('|')},stops:()=>stopped};
+}
+
+test('listen all: highlights, crosses paragraphs, and stopping leaves the reader there',async()=>{
+  let start,sent;const r=reader({play:(texts,lang,on)=>{sent=[[...texts],lang];start=on;return new Promise(()=>{})}}),before=JSON.stringify(r.doc);
+  r.press('en');assert.deepEqual(sent,[['A','B','C','D'],'en']);assert.equal(r.button('en'),'멈춤|true|듣기 멈춤');assert.equal(r.button('ko'),'듣기|false|한국어 전체 듣기');
+  start(0);assert.equal(r.playing(),'ena');start(1);assert.equal(r.playing(),'enb');assert.ok(!r.log.includes('edit 1'));
+  r.ctx.active=r.ctx.$('.listen-all[data-lang="en"]');start(2);assert.equal(r.ctx.selectedBlock,3);assert.equal(r.ctx.selectedSection,2);assert.equal(r.playing(),'enc');assert.equal(r.button('en'),'멈춤|true|듣기 멈춤');assert.deepEqual(r.log,['scroll a','scroll b','edit 3','focus en','scroll c']);
+  r.press('en');assert.equal(r.ctx.flow(),null);assert.equal(r.playing(),'');assert.equal(r.button('en'),'듣기|false|영어 전체 듣기');start(3);assert.equal(r.playing(),'','late clip is ignored');
+  r.press('ko');assert.deepEqual(sent,[['다','라'],'ko'],'resumes from the paragraph on screen');r.ctx.focusin({target:{closest:()=>true}});assert.equal(r.ctx.flow(),null,'typing stops it');
+  assert.equal(JSON.stringify(r.doc),before);
+});
+
+test('listen all: the device voice takes over at the unheard sentence and ends cleanly',async()=>{
+  const r=reader({play:async(texts,lang,on)=>{on(0);throw Object.assign(Error('x'),{rest:[...texts].slice(1)})}});r.press('ko');await tick();
+  assert.deepEqual(r.spoken.map(u=>u.text),['다','라']);assert.equal(r.toasts.length,1);r.spoken[0].onstart();assert.equal(r.ctx.selectedBlock,3);assert.equal(r.playing(),'koc');r.spoken[1].onstart();assert.equal(r.playing(),'kod');
+  r.spoken[1].onend();assert.equal(r.ctx.flow(),null);assert.equal(r.button('ko'),'듣기|false|한국어 전체 듣기');
+});
+
+test('listen all: device mode queues sentences; an error or an empty language ends it',()=>{
+  const r=reader({mode:'device'});r.press('en');assert.deepEqual(r.spoken.map(u=>u.text),['A','B','C','D']);r.spoken[0].onstart();assert.equal(r.playing(),'ena');
+  r.spoken[0].onerror({error:'synthesis-failed'});assert.equal(r.ctx.flow(),null);assert.equal(r.toasts.length,1);r.spoken[1].onstart();assert.equal(r.playing(),'');
+  for(const p of r.doc.paragraphDrafts)for(const s of p.sentencePairs)s.ko='';r.press('ko');assert.match(r.toasts[1],/한국어 원고를 먼저/);assert.equal(r.ctx.flow(),null);assert.equal(r.spoken.length,4);
 });

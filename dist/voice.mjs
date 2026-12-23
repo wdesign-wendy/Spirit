@@ -70,7 +70,7 @@ export function createCloudVoice({userId,url,apikey,getToken,cache,fetch=(...a)=
  }
  return {
   // Call directly from a tap. Plays the texts one after another on one element. Resolves true at the end, false when a newer request
-  // or stop() replaced it; rejects with error.rest = the texts not yet heard. onStart fires when the first one is audible.
+  // or stop() replaced it; rejects with error.rest = the texts not yet heard. onStart(i) fires as each one becomes audible.
   async play(texts,lang,onStart=()=>{}){
    if(closed)throw fail('auth');
    stop();const id=request,live=()=>id===request,{signal}=aborter=new AbortController(),clip=t=>{const p=until(signal,load(t,lang,signal),timeout);p.catch(()=>{});return p;};let i=0;
@@ -83,7 +83,7 @@ export function createCloudVoice({userId,url,apikey,getToken,cache,fetch=(...a)=
      if(i+1<texts.length)next=clip(texts[i+1]); // fetched while this one plays, so there is no gap
      const old=blobUrl;audio.src=blobUrl=urls.createObjectURL(new Blob([data],{type:'audio/mpeg'}));if(old)urls.revokeObjectURL(old);
      const ended=new Promise((resolve,reject)=>{audio.onended=resolve;audio.onerror=()=>reject(fail('playback'));});ended.catch(()=>{});
-     await audio.play();if(!live())return false;if(!i)onStart();
+     await audio.play();if(!live())return false;onStart(i);
      await until(signal,ended);if(!live())return false;
     }
     return true;

@@ -1384,3 +1384,10 @@ body{overflow-wrap:break-word}
 #listen-make{min-height:36px;padding:0 14px;font-size:13px}
 #storage-description{white-space:pre-line}
 button[aria-busy="true"]{opacity:.55;cursor:progress}
+
+/* 대본 전체 듣기 (2026-12-23) */
+.outline-card-actions .listen-all{box-sizing:border-box;min-height:40px;padding:0 14px;gap:6px;border-color:transparent;border-radius:999px;background:var(--selected);color:var(--ink);font-weight:600;line-height:1;white-space:nowrap}
+.outline-card-actions .listen-all[aria-pressed="true"]{background:var(--primary);color:var(--on-primary)}
+.outline-row.is-playing,.outline-columns.is-single .outline-row.is-playing,.outline-card.is-editing .outline-row.is-playing{background:var(--gold-soft);border-radius:12px;box-shadow:0 0 0 6px var(--gold-soft);scroll-margin-block:80px 120px}
+.outline-row.is-playing.is-difficult{box-shadow:0 0 0 6px var(--gold-soft),0 0 0 8px var(--gold)!important}
+@media(max-width:700px){.outline-card-head h2{white-space:nowrap}.outline-card-actions :is(.listen-all,.card-edit-toggle,.save-action .primary){min-height:44px;padding:0 14px}}
