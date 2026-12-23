@@ -89,7 +89,7 @@ export async function startCloud({helpers,onSessionEnd,beforeLogout,onToast,sett
  passwordToggle.onclick=()=>{const input=q('auth-password'),visible=input.type==='password';input.type=visible?'text':'password';passwordToggle.setAttribute('aria-pressed',String(visible));passwordToggle.setAttribute('aria-label',visible?'비밀번호 숨기기':'비밀번호 보기');};
  const tell=t=>q('auth-message').textContent=t;
  const deadline=promise=>{let timer;return Promise.race([promise,new Promise((_,reject)=>timer=setTimeout(()=>reject(Error('network')),10000))]).finally(()=>clearTimeout(timer));};
- let client,activeStore=null,activeVault=null,activeId=null,pending=null,authorizing=false,resolved=false,mode='login',generation=0,checking=false,submitting=false;
+ let client,voiceModule=null,activeStore=null,activeListen=null,activeVault=null,activeId=null,pending=null,authorizing=false,resolved=false,mode='login',generation=0,checking=false,submitting=false;
  let loadingScripts=false;
  let closePasswordDialog;
  window.addEventListener('pagehide',()=>closePasswordDialog?.());
@@ -116,7 +116,7 @@ export async function startCloud({helpers,onSessionEnd,beforeLogout,onToast,sett
  function clearLink(){const u=new URL(location.href);u.hash='';u.searchParams.delete('flow');history.replaceState(null,'',u.href);}
  function endSession(reason='다시 로그인해 주세요.'){
   closePasswordDialog?.();
-  generation++;void activeStore?.clearAccountCache();activeVault?.lock();activeStore=activeVault=null;activeId=null;pending=null;authorizing=false;
+  generation++;void activeStore?.clearAccountCache();activeListen?.close().catch(()=>{});activeVault?.lock();activeStore=activeVault=activeListen=null;activeId=null;pending=null;authorizing=false;
   q('auth-password').value='';q('auth-confirm').value='';controls.querySelectorAll('button,.account-email').forEach(n=>n.remove());onSessionEnd?.();show();setMode('login');tell(reason);
   // End authorized access and discard rendered account state. SDK removes its own session.
   void client?.auth.signOut({scope:'local'});
@@ -143,11 +143,12 @@ export async function startCloud({helpers,onSessionEnd,beforeLogout,onToast,sett
   activeId=user.id;activeVault=vault;
   navigator.storage?.persist?.().catch(()=>{});
   activeStore=createSupabaseStore({client,userId:activeId,projectId,storage:createBrowserStorage({indexedDB:globalThis.indexedDB,localStorage}),...helpers,vault,onAccessDenied:()=>endSession('접근 권한이 취소되었습니다.')});
+  activeListen=voiceModule&&voiceModule.createCloudVoice({userId:user.id,url:settings.supabaseUrl+'/functions/v1/spirit-tts',apikey:settings.supabaseKey,cache:voiceModule.createAudioCache({indexedDB:globalThis.indexedDB,userId:user.id}),getToken:async()=>{const {data}=await client.auth.getSession();if(data?.session?.user.id!==user.id)throw Error('auth');return data.session.access_token;}});
   const email=document.createElement('span');email.className='account-email';email.textContent=user.email||'내 계정';email.title=email.textContent;controls.prepend(email);
   const changePassword=document.createElement('button');changePassword.type='button';changePassword.textContent='비밀번호 변경';changePassword.className='action-button';changePassword.onclick=()=>{if(!activeId||loadingScripts)return;closePasswordDialog?.();const epoch=generation;closePasswordDialog=passwordChangeDialog(client,onToast,()=>!!activeId&&epoch===generation);};controls.prepend(changePassword);
   
-  const logout=document.createElement('button');logout.textContent='로그아웃';logout.className='action-button';logout.onclick=async()=>{logout.disabled=true;try{await beforeLogout?.();await activeStore?.clearAccountCache();const {error}=await client.auth.signOut({scope:'local'});if(error)throw error;}catch{logout.disabled=false;alert('저장 완료와 네트워크를 확인한 뒤 다시 시도해 주세요.');}};controls.prepend(logout);
-  loadingScripts=true;show();progress('대본 불러오는 중…');q('auth-title').textContent='대본을 불러오고 있어요';q('auth-description').textContent='잠시만 기다려주세요.';resolved=true;resolveReady({store:activeStore,onLoaded(){loadingScripts=false;progress();hide();},showLoadError(error){loadingScripts=false;progress();show();form.hidden=true;q('auth-reset').hidden=true;q('auth-title').textContent='대본을 열지 못했어요';q('auth-description').textContent='저장된 대본은 변경하지 않았습니다.';tell(error.message);const retry=document.createElement('button');retry.className='primary';retry.textContent='다시 연결';retry.onclick=()=>location.reload();gate.querySelector('.auth-panel').append(retry,logout);}});
+  const logout=document.createElement('button');logout.textContent='로그아웃';logout.className='action-button';logout.onclick=async()=>{logout.disabled=true;try{await beforeLogout?.();await activeStore?.clearAccountCache();await activeListen?.close().catch(()=>{});const {error}=await client.auth.signOut({scope:'local'});if(error)throw error;}catch{logout.disabled=false;alert('저장 완료와 네트워크를 확인한 뒤 다시 시도해 주세요.');}};controls.prepend(logout);
+  loadingScripts=true;show();progress('대본 불러오는 중…');q('auth-title').textContent='대본을 불러오고 있어요';q('auth-description').textContent='잠시만 기다려주세요.';resolved=true;resolveReady({store:activeStore,listen:activeListen,onLoaded(){loadingScripts=false;progress();hide();},showLoadError(error){loadingScripts=false;progress();show();form.hidden=true;q('auth-reset').hidden=true;q('auth-title').textContent='대본을 열지 못했어요';q('auth-description').textContent='저장된 대본은 변경하지 않았습니다.';tell(error.message);const retry=document.createElement('button');retry.className='primary';retry.textContent='다시 연결';retry.onclick=()=>location.reload();gate.querySelector('.auth-panel').append(retry,logout);}});
  }
  async function checkCurrent(){if(!activeStore||checking)return;checking=true;try{await activeStore.checkAccess();}catch{endSession('접근 권한을 확인할 수 없어 잠갔습니다.');}finally{checking=false;}}
  const timer=setInterval(checkCurrent,30000);window.addEventListener('pagehide',()=>{clearInterval(timer);activeStore?.invalidate();activeVault?.lock();});window.addEventListener('pageshow',e=>{if(e.persisted)location.reload();});
@@ -172,6 +173,7 @@ export async function startCloud({helpers,onSessionEnd,beforeLogout,onToast,sett
  };
  try{
   if(!local&&location.protocol!=='https:')throw Error('https');
+  voiceModule=await import('./voice.mjs').catch(()=>null); // listening is optional; login must work without it
   const createClient=injectedClient||(await import(settings.sdkUrl)).createClient;
   client=createClient(settings.supabaseUrl,settings.supabaseKey,{auth:{persistSession:true,autoRefreshToken:true,detectSessionInUrl:true,flowType:'implicit',storageKey:'sb-'+projectId+'-auth-token'}});
   client.auth.onAuthStateChange((event,session)=>{if(event==='SIGNED_OUT'){if(activeId||pending)queueMicrotask(()=>endSession());return;}if(event==='PASSWORD_RECOVERY'){needsPassword=true;queueMicrotask(()=>authorize(session));return;}if(event==='SIGNED_IN')queueMicrotask(()=>authorize(session));});

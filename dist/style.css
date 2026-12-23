@@ -1376,3 +1376,9 @@ body{overflow-wrap:break-word}
  /* 하단 바 두 개 폭을 본문에 맞춤 */
  #paragraph-bar,.mobile-nav{left:20px;right:20px}
 }
+
+/* 듣기 (2026-12-23): 한국어 듣기는 위치 표시 줄 오른쪽에 두어 카드 높이를 늘리지 않는다 */
+.study .card .listen-ko{display:inline-flex;align-items:center;justify-content:center;flex:none;width:44px;height:44px;margin:-13px 0 -13px auto;padding:0;border-radius:50%}
+.reading-prefs .listen-row{grid-template-columns:1fr auto}
+.reading-prefs .listen-row button{width:auto;padding:0 14px;font-size:13px}
+button[aria-busy="true"]{opacity:.55;cursor:progress}
